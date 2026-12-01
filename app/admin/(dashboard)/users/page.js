@@ -12,6 +12,8 @@ const emptyForm = {
   roles: "admin",
 };
 
+const ROLE_LABELS = { admin: "Admin", owner: "Owner" };
+
 const PHONE_REGEX = /^\+?[0-9]{7,15}$/;
 const PHONE_ERROR =
   "Enter a valid phone number (7-15 digits, optional leading +).";
@@ -19,6 +21,9 @@ const PHONE_ERROR =
 // keeps digits, plus a "+" only at the start
 const cleanPhone = (value) =>
   value.replace(/[^0-9+]/g, "").replace(/(?!^)\+/g, "");
+
+// Style for fields that can't be changed
+const lockedStyle = { opacity: 0.6, cursor: "not-allowed" };
 
 function errorText(err) {
   if (err instanceof ApiError) {
@@ -64,7 +69,7 @@ export default function UsersPage() {
     load();
   }, [load]);
 
-   useEffect(() => {
+  useEffect(() => {
     if (!notice) return;
 
     const timer = setTimeout(() => setNotice(""), 3000);
@@ -79,8 +84,8 @@ export default function UsersPage() {
   const emailLocked = Boolean(editingId) && (!isOwner || editingSelf);
   // When editing: admins can't change passwords, and nobody changes their own
   const passwordLocked = Boolean(editingId) && (!isOwner || editingSelf);
-  // Owners can change anyone's role except their own
-  const roleLocked = Boolean(editingId) && (!isOwner || editingSelf);
+  // Only owners can choose a role, and never their own
+  const roleLocked = !isOwner || editingSelf;
 
   function update(field) {
     return (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
@@ -137,6 +142,7 @@ export default function UsersPage() {
 
     try {
       if (editingId) {
+        // A locked role is never sent on edit
         if (!roleLocked) payload.roles = form.roles;
         await apiPatch(`/users/${editingId}/`, payload);
       } else {
@@ -210,7 +216,7 @@ export default function UsersPage() {
                 value={form.email_id}
                 onChange={update("email_id")}
                 readOnly={emailLocked}
-                style={emailLocked ? { opacity: 0.6, cursor: "not-allowed" } : undefined}
+                style={emailLocked ? lockedStyle : undefined}
                 maxLength={254}
                 required
               />
@@ -248,16 +254,27 @@ export default function UsersPage() {
               </div>
             )}
             <div className={styles.field}>
-              <label htmlFor="u-role">Role</label>
-              <select
-                id="u-role"
-                value={form.roles}
-                onChange={update("roles")}
-                disabled={roleLocked}
-              >
-                <option value="admin">Admin</option>
-                {isOwner && <option value="owner">Owner</option>}
-              </select>
+              <label htmlFor="u-role">
+                Role{roleLocked && editingId ? " (can't be changed)" : ""}
+              </label>
+              {roleLocked ? (
+                <input
+                  id="u-role"
+                  type="text"
+                  value={ROLE_LABELS[form.roles] ?? form.roles}
+                  readOnly
+                  style={lockedStyle}
+                />
+              ) : (
+                <select
+                  id="u-role"
+                  value={form.roles}
+                  onChange={update("roles")}
+                >
+                  <option value="admin">Admin</option>
+                  <option value="owner">Owner</option>
+                </select>
+              )}
             </div>
           </div>
           <div className={styles.formActions}>

@@ -4,6 +4,7 @@ import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Inter, Plus_Jakarta_Sans } from "next/font/google";
+import { apiPost, ApiError } from "@/lib/api";
 import styles from "../login/login.module.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-body" });
@@ -12,7 +13,15 @@ const jakarta = Plus_Jakarta_Sans({
   variable: "--font-heading",
 });
 
-const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+// Reads the message from `detail` or from field validation errors
+function getErrorMessage(err) {
+  if (err instanceof ApiError && err.data) {
+    const { detail, password, token, non_field_errors } = err.data;
+    const found = detail || password || token || non_field_errors;
+    if (found) return Array.isArray(found) ? found.join(" ") : String(found);
+  }
+  return "Something went wrong.";
+}
 
 function ResetForm() {
   const token = useSearchParams().get("token");
@@ -34,16 +43,11 @@ function ResetForm() {
 
     setSubmitting(true);
     try {
-      const res = await fetch(`${API}/api/admin/auth/reset-password/`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, password }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || "Something went wrong.");
-      setMessage(data.detail);
+      const data = await apiPost("/auth/reset-password/", { token, password });
+      setMessage(data?.detail || "Your password has been updated.");
     } catch (err) {
-      setError(err.message);
+      console.error(err);
+      setError(getErrorMessage(err));
     } finally {
       setSubmitting(false);
     }

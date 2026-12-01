@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Inter, Plus_Jakarta_Sans } from "next/font/google";
+import { apiPost, ApiError } from "@/lib/api";
 import styles from "../login/login.module.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-body" });
@@ -10,8 +11,6 @@ const jakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
   variable: "--font-heading",
 });
-
-const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
@@ -24,17 +23,21 @@ export default function ForgotPasswordPage() {
     setError("");
     setMessage("");
     setLoading(true);
+
     try {
-      const res = await fetch(`${API}/api/admin/auth/forgot-password/`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email_id: email.trim() }),
+      const data = await apiPost("/auth/forgot-password/", {
+        email_id: email.trim(),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || "Something went wrong.");
-      setMessage(data.detail);
+      setMessage(
+        data?.detail ||
+          "If that email is registered, a reset link has been sent."
+      );
     } catch (err) {
-      setError(err.message);
+      console.error(err);
+      setError(
+        (err instanceof ApiError && err.data?.detail) ||
+          "Something went wrong."
+      );
     } finally {
       setLoading(false);
     }
