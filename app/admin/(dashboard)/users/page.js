@@ -72,9 +72,15 @@ export default function UsersPage() {
   }, [notice]);
 
   const isOwner = me?.roles === "owner";
-  // When editing, only an owner can change an admin's email.
-  // On edit, form.roles holds the role of the user being edited.
-  const emailLocked = Boolean(editingId) && !(isOwner && form.roles === "admin");
+  const isCurrentUser = (user) =>
+    me?.id != null ? user.id === me.id : user.email_id === me?.email_id;
+  const editingSelf = users.some((u) => u.id === editingId && isCurrentUser(u));
+  // When editing: admins can't change emails, and nobody changes their own
+  const emailLocked = Boolean(editingId) && (!isOwner || editingSelf);
+  // When editing: admins can't change passwords, and nobody changes their own
+  const passwordLocked = Boolean(editingId) && (!isOwner || editingSelf);
+  // Owners can change anyone's role except their own
+  const roleLocked = Boolean(editingId) && (!isOwner || editingSelf);
 
   function update(field) {
     return (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
@@ -127,10 +133,11 @@ export default function UsersPage() {
     // A locked email is never sent
     if (!emailLocked) payload.email_id = form.email_id.trim();
     // On edit, a blank password keeps the current one
-    if (form.password) payload.password = form.password;
+    if (form.password && !passwordLocked) payload.password = form.password;
 
     try {
       if (editingId) {
+        if (!roleLocked) payload.roles = form.roles;
         await apiPatch(`/users/${editingId}/`, payload);
       } else {
         await apiPost("/users/", { ...payload, roles: form.roles });
@@ -225,26 +232,28 @@ export default function UsersPage() {
                 required
               />
             </div>
-            <div className={styles.field}>
-              <label htmlFor="u-password">
-                {editingId ? "New password (leave blank to keep)" : "Password"}
-              </label>
-              <input
-                id="u-password"
-                type="password"
-                autoComplete="new-password"
-                value={form.password}
-                onChange={update("password")}
-                required={!editingId}
-              />
-            </div>
+            {!passwordLocked && (
+              <div className={styles.field}>
+                <label htmlFor="u-password">
+                  {editingId ? "New password (leave blank to keep)" : "Password"}
+                </label>
+                <input
+                  id="u-password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={form.password}
+                  onChange={update("password")}
+                  required={!editingId}
+                />
+              </div>
+            )}
             <div className={styles.field}>
               <label htmlFor="u-role">Role</label>
               <select
                 id="u-role"
                 value={form.roles}
                 onChange={update("roles")}
-                disabled={Boolean(editingId)}
+                disabled={roleLocked}
               >
                 <option value="admin">Admin</option>
                 {isOwner && <option value="owner">Owner</option>}
@@ -281,14 +290,13 @@ export default function UsersPage() {
             </thead>
             <tbody>
               {users.map((u) => {
-                const isSelf =
-                  me?.id != null ? u.id === me.id : u.email_id === me?.email_id;
-                // Nobody manages their own account.
-                // Owners manage everyone else; admins manage other admins.
-                const canManage =
-                  Boolean(me) &&
-                  !isSelf &&
-                  (isOwner || (me.roles === "admin" && u.roles === "admin"));
+                const isSelf = isCurrentUser(u);
+                // Owners edit everyone, including themselves.
+                // Admins edit themselves and other admins.
+                const canEdit =
+                  isOwner ||
+                  (me?.roles === "admin" && (isSelf || u.roles === "admin"));
+                const canDelete = !isSelf && canEdit;
                 return (
                   <tr key={u.id}>
                     <td>{u.name}</td>
@@ -304,7 +312,7 @@ export default function UsersPage() {
                       </span>
                     </td>
                     <td>
-                      {canManage && (
+                      {canEdit && (
                         <div className={styles.actions}>
                           <button
                             type="button"
@@ -314,14 +322,16 @@ export default function UsersPage() {
                           >
                             Edit
                           </button>
-                          <button
-                            type="button"
-                            className={`${styles.btn} ${styles.btnDanger}`}
-                            onClick={() => handleDelete(u)}
-                            disabled={saving}
-                          >
-                            Delete
-                          </button>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              className={`${styles.btn} ${styles.btnDanger}`}
+                              onClick={() => handleDelete(u)}
+                              disabled={saving}
+                            >
+                              Delete
+                            </button>
+                          )}
                         </div>
                       )}
                     </td>
