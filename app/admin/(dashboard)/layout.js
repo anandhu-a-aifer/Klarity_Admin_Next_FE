@@ -28,7 +28,7 @@ export default function AdminLayout({ children }) {
   const router = useRouter();
   const pathname = usePathname();
   const [user, setUser] = useState(null);
-  const [online, setOnline] = useState(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [message, setMessage] = useState("");
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -40,13 +40,13 @@ export default function AdminLayout({ children }) {
         const data = await apiGet("/auth/session/");
         if (!active) return;
         setUser(data);
-        setOnline(true);
+        setLoadFailed(false);
       } catch (error) {
         if (!active) return;
         if (error instanceof ApiError && error.status === 401) {
           router.replace("/admin/login");
         } else {
-          setOnline(false);
+          setLoadFailed(true);
         }
       }
     }
@@ -59,22 +59,24 @@ export default function AdminLayout({ children }) {
     };
   }, [pathname, router]);
 
-  async function handleLogout() {
-    setLoggingOut(true);
-    setMessage("");
-    try {
-      await logout();
-      router.replace("/admin/login");
-    } catch {
-      setMessage("Logout failed. Please try again.");
-      setLoggingOut(false);
-    }
+ async function handleLogout() {
+  setLoggingOut(true);
+  setMessage("");
+  try {
+    await logout();
+    setUser(null); // don't keep the previous user's details
+    setLoggingOut(false); // reset the button for the next login
+    router.replace("/admin/login");
+  } catch {
+    setMessage("Logout failed. Please try again.");
+    setLoggingOut(false);
   }
+}
 
   if (!user) {
     return (
       <p className={`${styles.loading} ${fontClasses}`}>
-        {online === false
+        {loadFailed
           ? "Can't load your session. Retrying every 30 seconds."
           : "Loading..."}
       </p>
@@ -83,41 +85,42 @@ export default function AdminLayout({ children }) {
 
   return (
     <div className={`${styles.shell} ${fontClasses}`}>
-      <header className={styles.header}>
-        <strong>Klarity Engine</strong>
-        <div className={styles.profile}>
-          <span role="status">
-            <span className={online ? styles.online : styles.offline}>●</span>{" "}
-            {online ? "Connected" : "Connection problem"}
-          </span>
-          <span>
-            {user.name} ({user.roles})<br />
-            <small>{user.email_id}</small>
-          </span>
-          <button
-            className={styles.logout}
-            onClick={handleLogout}
-            disabled={loggingOut}
-          >
-            {loggingOut ? "Logging out..." : "Logout"}
-          </button>
-        </div>
-      </header>
-
-      {message && <p role="alert">{message}</p>}
-
       <div className={styles.body}>
-        <nav className={styles.sidebar}>
-          {links.map(([href, label]) => (
-            <Link
-              key={href}
-              href={href}
-              className={pathname === href ? styles.current : undefined}
+        <aside className={styles.sidebar}>
+          <strong className={styles.brand}>Klarity Engine</strong>
+
+          <nav className={styles.navLinks}>
+            {links.map(([href, label]) => (
+              <Link
+                key={href}
+                href={href}
+                className={pathname === href ? styles.current : undefined}
+                aria-current={pathname === href ? "page" : undefined}
+              >
+                {label}
+              </Link>
+            ))}
+          </nav>
+
+          <div className={styles.sidebarFooter}>
+            <div className={styles.userInfo}>
+              <span>
+                {user.name} ({user.roles})
+              </span>
+              <small>{user.email_id}</small>
+            </div>
+            {message && <p role="alert">{message}</p>}
+            <button
+              type="button"
+              className={styles.sidebarLogout}
+              onClick={handleLogout}
+              disabled={loggingOut}
             >
-              {label}
-            </Link>
-          ))}
-        </nav>
+              {loggingOut ? "Logging out..." : "Logout"}
+            </button>
+          </div>
+        </aside>
+
         <main className={styles.main}>{children}</main>
       </div>
     </div>

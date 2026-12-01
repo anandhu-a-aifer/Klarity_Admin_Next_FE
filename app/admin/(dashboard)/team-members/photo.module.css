@@ -1,0 +1,22 @@
+.preview {
+  width: 160px;
+  margin: 10px 0 0;
+}
+.preview img {
+  display: block;
+  width: 160px;
+  height: 160px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #f3f4f6;
+  object-fit: cover;
+}
+.preview figcaption {
+  margin-top: 6px;
+  font-size: 0.8rem;
+  text-align: center;
+}
+.remove {
+  align-self: flex-start;
+  margin-top: 8px;
+}

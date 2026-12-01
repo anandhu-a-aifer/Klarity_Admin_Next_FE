@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { apiGet, apiPost, apiDelete, ApiError } from "../../../../lib/api";
+import { apiGet, apiPost, apiPatch, apiDelete, ApiError } from "../../../../lib/api";
 import styles from "../admin.module.css";
 
 const emptyForm = {
@@ -11,6 +11,14 @@ const emptyForm = {
   password: "",
   roles: "admin",
 };
+
+const PHONE_REGEX = /^\+?[0-9]{7,15}$/;
+const PHONE_ERROR =
+  "Enter a valid phone number (7-15 digits, optional leading +).";
+
+// keeps digits, plus a "+" only at the start
+const cleanPhone = (value) =>
+  value.replace(/[^0-9+]/g, "").replace(/(?!^)\+/g, "");
 
 function errorText(err) {
   if (err instanceof ApiError) {
@@ -34,6 +42,7 @@ export default function UsersPage() {
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [editingId, setEditingId] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -63,26 +72,71 @@ export default function UsersPage() {
   }, [notice]);
 
   const isOwner = me?.roles === "owner";
+  // When editing, only an owner can change an admin's email.
+  // On edit, form.roles holds the role of the user being edited.
+  const emailLocked = Boolean(editingId) && !(isOwner && form.roles === "admin");
 
   function update(field) {
     return (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
   }
 
-  async function handleCreate(e) {
-    e.preventDefault();
-    setSaving(true);
+  function closeForm() {
+    setShowForm(false);
+    setEditingId(null);
+    setForm(emptyForm);
+    setError("");
+  }
+
+  function openCreate() {
+    closeForm();
+    setNotice("");
+    setShowForm(true);
+  }
+
+  function openEdit(user) {
     setError("");
     setNotice("");
+    setEditingId(user.id);
+    setForm({
+      name: user.name ?? "",
+      email_id: user.email_id ?? "",
+      phone_number: cleanPhone(user.phone_number ?? ""),
+      password: "",
+      roles: user.roles,
+    });
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    setError("");
+
+    if (!PHONE_REGEX.test(form.phone_number)) {
+      setError(PHONE_ERROR);
+      return;
+    }
+
+    setSaving(true);
+    setNotice("");
+
+    const payload = {
+      name: form.name.trim(),
+      phone_number: form.phone_number.trim(),
+    };
+    // A locked email is never sent
+    if (!emailLocked) payload.email_id = form.email_id.trim();
+    // On edit, a blank password keeps the current one
+    if (form.password) payload.password = form.password;
+
     try {
-      await apiPost("/users/", {
-        ...form,
-        name: form.name.trim(),
-        email_id: form.email_id.trim(),
-        phone_number: form.phone_number.trim(),
-      });
-      setForm(emptyForm);
-      setShowForm(false);
-      setNotice("User created.");
+      if (editingId) {
+        await apiPatch(`/users/${editingId}/`, payload);
+      } else {
+        await apiPost("/users/", { ...payload, roles: form.roles });
+      }
+      closeForm();
+      setNotice(editingId ? "User updated." : "User created.");
       await load();
     } catch (err) {
       setError(errorText(err));
@@ -97,6 +151,7 @@ export default function UsersPage() {
     setNotice("");
     try {
       await apiDelete(`/users/${user.id}/`);
+      if (editingId === user.id) closeForm();
       setNotice("User deleted.");
       await load();
     } catch (err) {
@@ -110,7 +165,8 @@ export default function UsersPage() {
         <h1>Users</h1>
         <button
           className={`${styles.btn} ${styles.btnPrimary}`}
-          onClick={() => setShowForm((s) => !s)}
+          onClick={showForm ? closeForm : openCreate}
+          disabled={saving}
         >
           {showForm ? "Cancel" : "Add user"}
         </button>
@@ -124,7 +180,8 @@ export default function UsersPage() {
       {notice && <p className={styles.notice}>{notice}</p>}
 
       {showForm && (
-        <form className={styles.formCard} onSubmit={handleCreate}>
+        <form className={styles.formCard} onSubmit={handleSubmit}>
+          <h2>{editingId ? "Edit user" : "Add user"}</h2>
           <div className={styles.formGrid}>
             <div className={styles.field}>
               <label htmlFor="u-name">Name</label>
@@ -137,12 +194,16 @@ export default function UsersPage() {
               />
             </div>
             <div className={styles.field}>
-              <label htmlFor="u-email">Email</label>
+              <label htmlFor="u-email">
+                Email{emailLocked ? " (can't be changed)" : ""}
+              </label>
               <input
                 id="u-email"
                 type="email"
                 value={form.email_id}
                 onChange={update("email_id")}
+                readOnly={emailLocked}
+                style={emailLocked ? { opacity: 0.6, cursor: "not-allowed" } : undefined}
                 maxLength={254}
                 required
               />
@@ -151,21 +212,30 @@ export default function UsersPage() {
               <label htmlFor="u-phone">Phone number</label>
               <input
                 id="u-phone"
+                type="tel"
+                inputMode="tel"
                 value={form.phone_number}
-                onChange={update("phone_number")}
+                onChange={(e) => {
+                  const phone = cleanPhone(e.target.value);
+                  setForm((f) => ({ ...f, phone_number: phone }));
+                }}
+                pattern="\+?[0-9]{7,15}"
+                title={PHONE_ERROR}
                 maxLength={20}
                 required
               />
             </div>
             <div className={styles.field}>
-              <label htmlFor="u-password">Password</label>
+              <label htmlFor="u-password">
+                {editingId ? "New password (leave blank to keep)" : "Password"}
+              </label>
               <input
                 id="u-password"
                 type="password"
                 autoComplete="new-password"
                 value={form.password}
                 onChange={update("password")}
-                required
+                required={!editingId}
               />
             </div>
             <div className={styles.field}>
@@ -174,6 +244,7 @@ export default function UsersPage() {
                 id="u-role"
                 value={form.roles}
                 onChange={update("roles")}
+                disabled={Boolean(editingId)}
               >
                 <option value="admin">Admin</option>
                 {isOwner && <option value="owner">Owner</option>}
@@ -186,7 +257,7 @@ export default function UsersPage() {
               className={`${styles.btn} ${styles.btnPrimary}`}
               disabled={saving}
             >
-              {saving ? "Saving..." : "Create user"}
+              {saving ? "Saving..." : editingId ? "Save changes" : "Create user"}
             </button>
           </div>
         </form>
@@ -210,8 +281,14 @@ export default function UsersPage() {
             </thead>
             <tbody>
               {users.map((u) => {
-                const isSelf = me && u.email_id === me.email_id;
-                const canDelete = isOwner && !isSelf && u.roles !== "owner";
+                const isSelf =
+                  me?.id != null ? u.id === me.id : u.email_id === me?.email_id;
+                // Nobody manages their own account.
+                // Owners manage everyone else; admins manage other admins.
+                const canManage =
+                  Boolean(me) &&
+                  !isSelf &&
+                  (isOwner || (me.roles === "admin" && u.roles === "admin"));
                 return (
                   <tr key={u.id}>
                     <td>{u.name}</td>
@@ -226,14 +303,26 @@ export default function UsersPage() {
                         {u.roles}
                       </span>
                     </td>
-                    <td className={styles.actions}>
-                      {canDelete && (
-                        <button
-                          className={`${styles.btn} ${styles.btnDanger}`}
-                          onClick={() => handleDelete(u)}
-                        >
-                          Delete
-                        </button>
+                    <td>
+                      {canManage && (
+                        <div className={styles.actions}>
+                          <button
+                            type="button"
+                            className={styles.btn}
+                            onClick={() => openEdit(u)}
+                            disabled={saving}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className={`${styles.btn} ${styles.btnDanger}`}
+                            onClick={() => handleDelete(u)}
+                            disabled={saving}
+                          >
+                            Delete
+                          </button>
+                        </div>
                       )}
                     </td>
                   </tr>

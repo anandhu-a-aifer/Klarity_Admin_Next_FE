@@ -431,3 +431,84 @@
   margin-top: 0.5rem;
   justify-content: flex-start;
 }
+
+/* Sidebar-only layout */
+.body {
+  min-height: 100vh;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  height: 100vh;
+  height: 100dvh;
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
+.brand {
+  display: block;
+  flex-shrink: 0;
+  padding: 8px 12px 20px;
+  font-family: var(--font-heading), sans-serif;
+  font-size: 1.15rem;
+}
+
+.navLinks {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.sidebarFooter {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 10px;
+  margin-top: auto; /* pushes it to the bottom */
+  padding: 16px 12px 8px;
+  border-top: 1px solid rgba(128, 128, 128, 0.35);
+}
+
+.userInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.sidebarLogout {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sidebarLogout:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* On small screens, the sidebar stacks above the page.
+   This also assumes .body is a flex or grid container. */
+@media (max-width: 700px) {
+  .body {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sidebar {
+    position: static;
+    align-self: stretch;
+    width: 100%;
+    height: auto;
+  }
+}

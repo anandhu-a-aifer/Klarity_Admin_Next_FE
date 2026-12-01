@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet, apiPost, apiPatch, apiDelete } from "../../../../lib/api";
 import { errorText, listOf } from "../../../../lib/helpers";
 import styles from "../admin.module.css";
+import photo from "./photo.module.css";
 
 const empty = {
   name: "",
@@ -12,6 +13,37 @@ const empty = {
   phone_number: "",
   email_id: "",
 };
+
+const PHONE_REGEX = /^\+?[0-9]{7,15}$/;
+const PHONE_ERROR =
+  "Enter a valid phone number (7-15 digits, optional leading +).";
+
+// keeps digits, plus a "+" only at the start
+const cleanPhone = (value) =>
+  value.replace(/[^0-9+]/g, "").replace(/(?!^)\+/g, "");
+
+// Shows the newly selected file, or else the saved photo
+function PhotoPreview({ file, savedUrl }) {
+  const imgRef = useRef(null);
+
+  useEffect(() => {
+    if (!file) {
+      imgRef.current.src = savedUrl;
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    imgRef.current.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [file, savedUrl]);
+
+  return (
+    <figure className={photo.preview}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img ref={imgRef} alt={file ? "New photo preview" : "Current photo"} />
+      <figcaption>{file ? "New photo (not saved yet)" : "Current photo"}</figcaption>
+    </figure>
+  );
+}
 
 export default function TeamMembersPage() {
   const [items, setItems] = useState([]);
@@ -24,6 +56,7 @@ export default function TeamMembersPage() {
   const [file, setFile] = useState(null);
   const [fileKey, setFileKey] = useState(0);
   const [saving, setSaving] = useState(false);
+  const savedPhoto = items.find((item) => item.id === editingId)?.image ?? "";
 
   const load = useCallback(async () => {
     try {
@@ -51,7 +84,13 @@ export default function TeamMembersPage() {
     return (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
   }
 
+  function updatePhone(e) {
+    const phone = cleanPhone(e.target.value);
+    setForm((f) => ({ ...f, phone_number: phone }));
+  }
+
   function resetForm() {
+    setError("");
     setShowForm(false);
     setEditingId(null);
     setForm(empty);
@@ -65,12 +104,13 @@ export default function TeamMembersPage() {
   }
 
   function openEdit(item) {
+    setError("");
     setEditingId(item.id);
     setForm({
       name: item.name ?? "",
       designation: item.designation ?? "",
       short_biography: item.short_biography ?? "",
-      phone_number: item.phone_number ?? "",
+      phone_number: cleanPhone(item.phone_number ?? ""),
       email_id: item.email_id ?? "",
     });
     setFile(null);
@@ -79,11 +119,22 @@ export default function TeamMembersPage() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  function clearSelectedPhoto() {
+    setFile(null);
+    setFileKey((k) => k + 1); // also empties the file input
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
-    setSaving(true);
     setError("");
     setNotice("");
+
+    if (!PHONE_REGEX.test(form.phone_number)) {
+      setError(PHONE_ERROR);
+      return;
+    }
+
+    setSaving(true);
 
     const body = new FormData();
     Object.entries(form).forEach(([key, value]) =>
@@ -178,8 +229,12 @@ export default function TeamMembersPage() {
               <label htmlFor="t-phone">Phone number</label>
               <input
                 id="t-phone"
+                type="tel"
+                inputMode="tel"
                 value={form.phone_number}
-                onChange={update("phone_number")}
+                onChange={updatePhone}
+                pattern="\+?[0-9]{7,15}"
+                title={PHONE_ERROR}
                 maxLength={20}
                 required
               />
@@ -204,7 +259,21 @@ export default function TeamMembersPage() {
               type="file"
               accept="image/*"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              disabled={saving}
             />
+            {(file || savedPhoto) && (
+              <PhotoPreview file={file} savedUrl={savedPhoto} />
+            )}
+            {file && (
+              <button
+                type="button"
+                className={`${styles.btn} ${photo.remove}`}
+                onClick={clearSelectedPhoto}
+                disabled={saving}
+              >
+                {savedPhoto ? "Keep current photo" : "Remove selected photo"}
+              </button>
+            )}
           </div>
           <div className={styles.formActions}>
             <button

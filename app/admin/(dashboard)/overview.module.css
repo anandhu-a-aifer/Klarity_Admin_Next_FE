@@ -1,0 +1,100 @@
+/* Fills the screen. --page-space is the total top + bottom padding around
+   this page (from .main in admin.module.css). Adjust it if needed. */
+.page {
+  --page-space: 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+  min-height: calc(100vh - var(--page-space));
+  min-height: calc(100dvh - var(--page-space));
+}
+.page h1 { margin: 0; }
+
+/* Stat cards. ".page .x" overrides the base styles in admin.module.css */
+.page .cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 20px;
+  margin: 0;
+}
+.page .card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 160px;
+  box-sizing: border-box;
+  padding: 24px;
+}
+.page .card span { font-size: 1.1rem; }
+.page .card strong { font-size: clamp(2.4rem, 4vw, 3.5rem); line-height: 1; }
+
+/* Recent lists take all the remaining height */
+.grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 20px;
+}
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 22px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #fff;
+  color: #1f2937;
+}
+.panelHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.panelHeader h2 { margin: 0; font-size: 1.3rem; }
+.panelHeader a { color: inherit; font-size: 0.95rem; }
+.state { margin: 12px 0 4px; color: #6b7280; }
+
+/* Three equal rows, so one or two items don't stretch to fill the panel */
+.list {
+  flex: 1;
+  display: grid;
+  grid-template-rows: repeat(3, minmax(112px, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.list li { min-width: 0; padding: 6px 0; }
+.list li + li { border-top: 1px solid #f0f0f0; }
+.item {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 8px;
+  border-radius: 10px;
+  color: inherit;
+  text-decoration: none;
+}
+.item:hover, .item:focus-visible { background: #f3f4f6; }
+.thumb {
+  flex: 0 0 clamp(90px, 28%, 170px);
+  height: clamp(76px, 13vh, 130px);
+  border-radius: 8px;
+  background: #e5e7eb;
+  object-fit: cover;
+}
+.text { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.text strong, .text small {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.text strong { font-size: 1.1rem; }
+.text small { color: #6b7280; font-size: 0.95rem; line-height: 1.5; }

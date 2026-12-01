@@ -10,6 +10,7 @@ import {
 } from "../../../../lib/api";
 import { errorText, listOf } from "../../../../lib/helpers";
 import styles from "../admin.module.css";
+import ViewEnquiryModal from "./ViewEnquiryModal";
 
 const empty = {
   name: "",
@@ -37,6 +38,7 @@ export default function EnquiriesPage() {
   const [form, setForm] = useState(empty);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [viewing, setViewing] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -293,25 +295,47 @@ export default function EnquiriesPage() {
                   <td className={styles.cellClamp} title={item.message}>
                     {item.message}
                   </td>
-                  <td className={styles.actions}>
-                    <button
-                      className={styles.btn}
-                      onClick={() => openEdit(item)}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      className={`${styles.btn} ${styles.btnDanger}`}
-                      onClick={() => handleDelete(item)}
-                    >
-                      Delete
-                    </button>
+                  <td>
+                    <div className={styles.actions}>
+                      <button
+                        type="button"
+                        className={styles.btn}
+                        onClick={() => setViewing(item)}
+                        aria-label={`View enquiry from ${item.name}`}
+                      >
+                        View
+                      </button>
+                      <button
+                        className={styles.btn}
+                        onClick={() => openEdit(item)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        className={`${styles.btn} ${styles.btnDanger}`}
+                        onClick={() => handleDelete(item)}
+                      >
+                        Delete
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+      )}
+
+      {viewing && (
+        <ViewEnquiryModal
+          enquiry={viewing}
+          onClose={() => setViewing(null)}
+          onEdit={() => {
+            setViewing(null);
+            openEdit(viewing);
+          }}
+          editDisabled={saving}
+        />
       )}
     </>
   );
