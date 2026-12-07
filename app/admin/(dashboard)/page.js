@@ -30,6 +30,13 @@ async function fetchRecent(flag) {
   return listOf(await apiGet(`/content/?is_blog=${flag}`)).slice(0, 3);
 }
 
+// Descriptions are HTML now; the dashboard needs a plain-text snippet.
+function plainText(html) {
+  if (typeof DOMParser === "undefined") return (html || "").replace(/<[^>]*>/g, " ");
+  const text = new DOMParser().parseFromString(html || "", "text/html").body.textContent;
+  return text.replace(/\s+/g, " ").trim();
+}
+
 function RecentList({ label, href, items, failed }) {
   return (
     <section className={overview.panel}>
@@ -54,7 +61,7 @@ function RecentList({ label, href, items, failed }) {
             const images = Array.isArray(item.image) ? item.image : [];
             return (
               <li key={item.id}>
-                <Link href={`${href}?view=${item.id}`} className={overview.item}>
+                <Link href={`${href}/${item.id}`} className={overview.item}>
                   {images[0] ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img className={overview.thumb} src={images[0]} alt="" />
@@ -63,7 +70,7 @@ function RecentList({ label, href, items, failed }) {
                   )}
                   <span className={overview.text}>
                     <strong>{item.title}</strong>
-                    <small>{item.description}</small>
+                    <small>{plainText(item.description)}</small>
                   </span>
                 </Link>
               </li>
