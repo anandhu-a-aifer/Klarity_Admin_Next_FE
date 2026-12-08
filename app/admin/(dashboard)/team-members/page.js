@@ -5,6 +5,7 @@ import { apiGet, apiPost, apiPatch, apiDelete } from "../../../../lib/api";
 import { errorText, listOf } from "../../../../lib/helpers";
 import styles from "../admin.module.css";
 import photo from "./photo.module.css";
+import ConfirmDialog, { useDeleteConfirm } from "../_components/ConfirmDialog";
 
 const empty = {
   name: "",
@@ -72,8 +73,8 @@ export default function TeamMembersPage() {
   useEffect(() => {
     load();
   }, [load]);
-  
-   useEffect(() => {
+
+  useEffect(() => {
     if (!notice) return;
 
     const timer = setTimeout(() => setNotice(""), 3000);
@@ -159,8 +160,8 @@ export default function TeamMembersPage() {
     }
   }
 
-  async function handleDelete(item) {
-    if (!window.confirm(`Remove ${item.name} from the team?`)) return;
+  // Delete only runs after the person confirms in the dialog below
+  const del = useDeleteConfirm(async (item) => {
     setError("");
     setNotice("");
     try {
@@ -170,7 +171,7 @@ export default function TeamMembersPage() {
     } catch (err) {
       setError(errorText(err));
     }
-  }
+  });
 
   return (
     <>
@@ -332,7 +333,7 @@ export default function TeamMembersPage() {
                     </button>
                     <button
                       className={`${styles.btn} ${styles.btnDanger}`}
-                      onClick={() => handleDelete(item)}
+                      onClick={() => del.ask(item)}
                     >
                       Delete
                     </button>
@@ -343,6 +344,15 @@ export default function TeamMembersPage() {
           </table>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(del.target)}
+        busy={del.busy}
+        title="Remove this team member?"
+        message={`${del.target?.name ?? ""} will be permanently removed from the team, along with their photo. This can't be undone.`}
+        onConfirm={del.confirm}
+        onCancel={del.cancel}
+      />
     </>
   );
 }

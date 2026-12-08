@@ -11,6 +11,7 @@ import {
 import { errorText, listOf } from "../../../../lib/helpers";
 import styles from "../admin.module.css";
 import ViewEnquiryModal from "./ViewEnquiryModal";
+import ConfirmDialog, { useDeleteConfirm } from "../_components/ConfirmDialog";
 
 const empty = {
   name: "",
@@ -37,7 +38,7 @@ export default function EnquiriesPage() {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(empty);
   const [saving, setSaving] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState(""); // "" | "csv" | "pdf"
   const [viewing, setViewing] = useState(null);
 
   const load = useCallback(async () => {
@@ -55,7 +56,7 @@ export default function EnquiriesPage() {
     load();
   }, [load]);
 
-   useEffect(() => {
+  useEffect(() => {
     if (!notice) return;
 
     const timer = setTimeout(() => setNotice(""), 3000);
@@ -131,8 +132,8 @@ export default function EnquiriesPage() {
     }
   }
 
-  async function handleDelete(item) {
-    if (!window.confirm(`Delete the enquiry from ${item.name}?`)) return;
+  // Delete only runs after the person confirms in the dialog below
+  const del = useDeleteConfirm(async (item) => {
     setError("");
     setNotice("");
     try {
@@ -142,17 +143,21 @@ export default function EnquiriesPage() {
     } catch (err) {
       setError(errorText(err));
     }
-  }
+  });
 
-  async function handleExport() {
-    setExporting(true);
+  async function handleExport(kind) {
+    setExporting(kind);
     setError("");
     try {
-      await apiDownload("/enquiries/export/", "enquiries.csv");
+      if (kind === "pdf") {
+        await apiDownload("/enquiries/export-pdf/", "enquiries.pdf");
+      } else {
+        await apiDownload("/enquiries/export/", "enquiries.csv");
+      }
     } catch {
-      setError("Couldn't export the CSV. Please try again.");
+      setError(`Couldn't export the ${kind.toUpperCase()}. Please try again.`);
     } finally {
-      setExporting(false);
+      setExporting("");
     }
   }
 
@@ -163,10 +168,17 @@ export default function EnquiriesPage() {
         <div className={styles.actions}>
           <button
             className={styles.btn}
-            onClick={handleExport}
-            disabled={exporting}
+            onClick={() => handleExport("csv")}
+            disabled={Boolean(exporting)}
           >
-            {exporting ? "Exporting..." : "Export CSV"}
+            {exporting === "csv" ? "Exporting..." : "Export CSV"}
+          </button>
+          <button
+            className={styles.btn}
+            onClick={() => handleExport("pdf")}
+            disabled={Boolean(exporting)}
+          >
+            {exporting === "pdf" ? "Exporting..." : "Export PDF"}
           </button>
           <button
             className={`${styles.btn} ${styles.btnPrimary}`}
@@ -313,7 +325,7 @@ export default function EnquiriesPage() {
                       </button>
                       <button
                         className={`${styles.btn} ${styles.btnDanger}`}
-                        onClick={() => handleDelete(item)}
+                        onClick={() => del.ask(item)}
                       >
                         Delete
                       </button>
@@ -337,6 +349,15 @@ export default function EnquiriesPage() {
           editDisabled={saving}
         />
       )}
+
+      <ConfirmDialog
+        open={Boolean(del.target)}
+        busy={del.busy}
+        title="Delete this enquiry?"
+        message={`The enquiry from ${del.target?.name ?? ""} will be permanently deleted. This can't be undone.`}
+        onConfirm={del.confirm}
+        onCancel={del.cancel}
+      />
     </>
   );
 }

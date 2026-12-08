@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiPost, apiPatch, apiDelete, ApiError } from "../../../../lib/api";
 import styles from "../admin.module.css";
+import ConfirmDialog, { useDeleteConfirm } from "../_components/ConfirmDialog";
 
 const emptyForm = {
   name: "",
@@ -158,8 +159,9 @@ export default function UsersPage() {
     }
   }
 
-  async function handleDelete(user) {
-    if (!window.confirm(`Delete ${user.name}? This can't be undone.`)) return;
+  // Delete only runs after the person confirms in the dialog below.
+  // (The Delete button is still hidden for your own row, as before.)
+  const del = useDeleteConfirm(async (user) => {
     setError("");
     setNotice("");
     try {
@@ -170,7 +172,7 @@ export default function UsersPage() {
     } catch (err) {
       setError(errorText(err));
     }
-  }
+  });
 
   return (
     <>
@@ -343,7 +345,7 @@ export default function UsersPage() {
                             <button
                               type="button"
                               className={`${styles.btn} ${styles.btnDanger}`}
-                              onClick={() => handleDelete(u)}
+                              onClick={() => del.ask(u)}
                               disabled={saving}
                             >
                               Delete
@@ -359,6 +361,15 @@ export default function UsersPage() {
           </table>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(del.target)}
+        busy={del.busy}
+        title="Delete this user?"
+        message={`${del.target?.name ?? ""} (${del.target?.email_id ?? ""}) will be permanently deleted and can no longer sign in. This can't be undone.`}
+        onConfirm={del.confirm}
+        onCancel={del.cancel}
+      />
     </>
   );
 }

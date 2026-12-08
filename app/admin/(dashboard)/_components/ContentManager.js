@@ -7,6 +7,7 @@ import { apiGet, apiDelete } from "../../../../lib/api";
 import { errorText, listOf } from "../../../../lib/helpers";
 import styles from "../admin.module.css";
 import modal from "./ContentManager.module.css";
+import ConfirmDialog, { useDeleteConfirm } from "./ConfirmDialog";
 
 const imagesOf = (item) => (Array.isArray(item?.image) ? item.image : []);
 
@@ -36,7 +37,6 @@ function ContentList({ isBlog, title, noun }) {
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
-  const [deletingId, setDeletingId] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -65,21 +65,18 @@ function ContentList({ isBlog, title, noun }) {
     if (viewId) router.replace(`${pathname}/${viewId}`);
   }, [viewId, pathname, router]);
 
-  async function handleDelete(item) {
-    if (!window.confirm(`Delete "${item.title}"?`)) return;
+  // Delete only runs after the person confirms in the dialog below
+  const del = useDeleteConfirm(async (item) => {
     setActionError("");
     setNotice("");
-    setDeletingId(item.id);
     try {
       await apiDelete(`/content/${item.id}/`);
       setNotice(`${noun} deleted.`);
       await load();
     } catch (err) {
       setActionError(errorText(err));
-    } finally {
-      setDeletingId(null);
     }
-  }
+  });
 
   const error = actionError || loadError;
 
@@ -107,7 +104,6 @@ function ContentList({ isBlog, title, noun }) {
         <div className={styles.contentGrid}>
           {items.map((item) => {
             const imgs = imagesOf(item);
-            const busy = deletingId === item.id;
             return (
               <article key={item.id} className={styles.contentCard}>
                 <Link
@@ -137,10 +133,9 @@ function ContentList({ isBlog, title, noun }) {
                     </Link>
                     <button
                       className={`${styles.btn} ${styles.btnDanger}`}
-                      onClick={() => handleDelete(item)}
-                      disabled={busy}
+                      onClick={() => del.ask(item)}
                     >
-                      {busy ? "Deleting..." : "Delete"}
+                      Delete
                     </button>
                   </div>
                 </div>
@@ -149,6 +144,20 @@ function ContentList({ isBlog, title, noun }) {
           })}
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(del.target)}
+        busy={del.busy}
+        title={`Delete this ${noun.toLowerCase()}?`}
+        message={
+          <>
+            &ldquo;{del.target?.title}&rdquo; and its images will be permanently deleted.
+            This can&apos;t be undone.
+          </>
+        }
+        onConfirm={del.confirm}
+        onCancel={del.cancel}
+      />
     </>
   );
 }
