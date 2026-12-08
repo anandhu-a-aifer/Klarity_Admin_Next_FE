@@ -66,7 +66,6 @@ export default function ContentEditor({ isBlog }) {
     setError("");
     if (!title.trim()) return setError("Title is required.");
     if (!html) return setError("Write something in the body first.");
-    if (saved.length + added.length === 0) return setError("Add at least one carousel image.");
 
     // Same field names your old modal sent, so the serializer needs no changes.
     const body = new FormData();

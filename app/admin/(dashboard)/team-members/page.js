@@ -13,6 +13,7 @@ const empty = {
   short_biography: "",
   phone_number: "",
   email_id: "",
+  profile: "",
 };
 
 const PHONE_REGEX = /^\+?[0-9]{7,15}$/;
@@ -113,6 +114,7 @@ export default function TeamMembersPage() {
       short_biography: item.short_biography ?? "",
       phone_number: cleanPhone(item.phone_number ?? ""),
       email_id: item.email_id ?? "",
+      profile: item.profile ?? "",
     });
     setFile(null);
     setFileKey((k) => k + 1);
@@ -240,6 +242,17 @@ export default function TeamMembersPage() {
                 required
               />
             </div>
+            <div className={styles.field}>
+              <label htmlFor="t-profile">Profile link (optional)</label>
+              <input
+                id="t-profile"
+                type="url"
+                value={form.profile}
+                onChange={update("profile")}
+                maxLength={500}
+                placeholder="https://"
+              />
+            </div>
           </div>
           <div className={`${styles.field} ${styles.fieldGap}`}>
             <label htmlFor="t-bio">Short biography</label>
@@ -302,6 +315,7 @@ export default function TeamMembersPage() {
                 <th>Designation</th>
                 <th>Email</th>
                 <th>Phone</th>
+                <th>Profile</th>
                 <th />
               </tr>
             </thead>
@@ -324,6 +338,20 @@ export default function TeamMembersPage() {
                   <td>{item.designation}</td>
                   <td>{item.email_id}</td>
                   <td>{item.phone_number}</td>
+                  <td>
+                    {item.profile && /^https?:\/\//i.test(item.profile) ? (
+                      <a
+                        className={styles.link}
+                        href={item.profile}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Open
+                      </a>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
                   <td className={styles.actions}>
                     <button
                       className={styles.btn}

@@ -70,7 +70,7 @@ function RecentList({ label, href, items, failed }) {
                   )}
                   <span className={overview.text}>
                     <strong>{item.title}</strong>
-                    <small>{plainText(item.description)}</small>
+                    {/* <small>{plainText(item.description)}</small> */}
                   </span>
                 </Link>
               </li>
