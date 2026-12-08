@@ -43,8 +43,11 @@ export default function ContentView({ isBlog }) {
   const safeHtml = useMemo(
     () =>
       DOMPurify.sanitize(item?.description || "", {
-        ADD_TAGS: ["iframe"],
-        ADD_ATTR: ["target", "allowfullscreen", "data-youtube-video"],
+        ADD_TAGS: ["iframe", "audio"],
+        ADD_ATTR: [
+          "target", "allowfullscreen", "data-youtube-video", "controls", "preload",
+          "data-align", "data-box-width", "data-aspect", "data-fit",
+        ],
       }),
     [item]
   );

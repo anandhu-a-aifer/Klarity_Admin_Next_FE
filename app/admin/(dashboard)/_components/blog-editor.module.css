@@ -513,7 +513,7 @@
 .prose :global(img[data-align="float-right"]) { float: right; margin: 0.3em 0 0.8em 1.4em; }
 
 /* video */
-.prose :global([data-youtube-video]) { margin: 1.4em 0; clear: both; }
+.prose :global([data-youtube-video]) { margin: 0; }
 .prose :global([data-youtube-video] iframe) {
   display: block;
   width: 100%;
@@ -521,7 +521,18 @@
   aspect-ratio: 16 / 9;
   border: 0;
   border-radius: 12px;
+  margin: 1.4em auto;
+  max-width: 100%;
 }
+.prose :global([data-youtube-video] iframe[data-align="left"]) { margin-left: 0; margin-right: auto; }
+.prose :global([data-youtube-video] iframe[data-align="right"]) { margin-left: auto; margin-right: 0; }
+.prose :global([data-youtube-video] iframe[data-align="float-left"]) { float: left; margin: 0.3em 1.4em 0.8em 0; }
+.prose :global([data-youtube-video] iframe[data-align="float-right"]) { float: right; margin: 0.3em 0 0.8em 1.4em; }
+
+/* audio */
+.prose :global(audio) { display: block; width: 100%; max-width: 100%; margin: 1.4em auto; }
+.prose :global(audio[data-align="left"]), .prose :global(audio[data-align="float-left"]) { margin-left: 0; margin-right: auto; }
+.prose :global(audio[data-align="right"]), .prose :global(audio[data-align="float-right"]) { margin-left: auto; margin-right: 0; }
 
 /* tables */
 .prose :global(table) { border-collapse: separate; border-spacing: 0; width: 100%; margin: 1.4em 0; table-layout: fixed; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
@@ -571,3 +582,54 @@
   .editorArea :global(.ProseMirror) { padding: 28px 20px; }
   .group { padding: 0 8px; }
 }
+
+/* ================================================================== */
+/* v5: edge handles, video / audio blocks, dialogs, drop zones         */
+/* ================================================================== */
+.he, .hw { top: 50%; margin-top: -14px; width: 10px; height: 28px; cursor: ew-resize; }
+.he { right: -6px; }
+.hw { left: -6px; }
+.hs { bottom: -6px; left: 50%; margin-left: -14px; width: 28px; height: 10px; cursor: ns-resize; }
+.handle:hover { background: var(--brand); }
+
+.videoBox { aspect-ratio: 16 / 9; background: #0f172a; border-radius: 12px; }
+.videoBox iframe { width: 100%; height: 100%; border: 0; border-radius: 12px; pointer-events: none; display: block; }
+.mediaEmpty { display: grid; place-items: center; height: 100%; color: #cbd5e1; font-size: 14px; line-height: 1.4; }
+.audioWrap { min-width: 220px; }
+.audioBox { background: #f3f6fb; border: 1px solid var(--border); border-radius: 12px; padding: 10px 10px 10px 44px; line-height: 0; }
+.audioBox audio { width: 100%; height: 40px; margin: 0; display: block; }
+.gripInline { top: 50%; left: 8px; margin-top: -13px; opacity: 1; }
+.footerStatus { color: var(--brand); font-weight: 600; }
+
+/* drag target hint */
+.editorArea :global(.ProseMirror) { position: relative; }
+.prose[data-zone]::before {
+  content: "";
+  position: absolute;
+  top: 0; bottom: 0;
+  width: 33.33%;
+  background: rgba(11, 61, 145, 0.08);
+  border: 2px dashed var(--brand);
+  border-radius: 12px;
+  pointer-events: none;
+  z-index: 3;
+}
+.prose[data-zone="left"]::before { left: 0; }
+.prose[data-zone="center"]::before { left: 33.33%; }
+.prose[data-zone="right"]::before { right: 0; }
+
+/* in-page dialogs */
+.dlg { border: 0; padding: 0; background: transparent; max-width: 100vw; }
+.dlg::backdrop { background: rgba(15, 23, 42, 0.45); }
+.dlgPanel { width: min(440px, 92vw); background: #fff; border-radius: 16px; padding: 22px 22px 18px; box-shadow: 0 24px 60px rgba(15, 23, 42, 0.3); }
+.dlgTitle { margin: 0 0 14px; font-size: 18px; font-weight: 700; color: #111827; }
+.dlgLabel { display: block; margin: 10px 0 4px; font-size: 13px; font-weight: 600; color: #374151; }
+.dlgInput { width: 100%; box-sizing: border-box; padding: 10px 12px; font: inherit; font-size: 15px; border: 1px solid var(--border); border-radius: 10px; }
+.dlgInput:focus { outline: 2px solid var(--brand); outline-offset: 1px; }
+.dlgHint { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+.dlgErr { margin: 8px 0 0; font-size: 13px; color: #b42318; }
+.dlgFooter { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.dlgBtn { padding: 9px 16px; font: inherit; font-size: 14px; font-weight: 600; border-radius: 10px; border: 1px solid var(--border); background: #fff; cursor: pointer; }
+.dlgPrimary { background: var(--brand); border-color: var(--brand); color: #fff; }
+.dlgGhost { background: #fff; color: #374151; }
+.dlgDanger { background: #fff; color: #b42318; border-color: #f1b8b3; margin-right: auto; }

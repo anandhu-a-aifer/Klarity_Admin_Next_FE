@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Extension } from "@tiptap/core";
+import { Extension, Node, mergeAttributes } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
 import {
   useEditor,
@@ -36,14 +36,15 @@ import {
   Undo2, Redo2, Bold, Italic, Underline as UnderlineIcon, Strikethrough,
   Subscript as SubIcon, Superscript as SupIcon, Code, Braces, List, ListOrdered,
   ListChecks, IndentIncrease, IndentDecrease, AlignLeft, AlignCenter, AlignRight,
-  AlignJustify, Quote, Minus, Link as LinkIcon, Image as ImageIcon, ImagePlus, Video,
+  AlignJustify, Quote, Minus, Link as LinkIcon, ImagePlus, Video, Music,
   Table as TableIcon, Smile, RemoveFormatting, Maximize2, Minimize2, Trash2, ArrowUp,
-  ArrowDown, Highlighter, Merge, Split, Plus, X, PanelLeft, PanelRight, Move,
+  ArrowDown, Highlighter, Merge, Split, Plus, X, PanelLeft, PanelRight, Move, Pencil,
 } from "lucide-react";
-import { uploadInlineImage } from "../../../../lib/contentApi";
+import { uploadInlineImage, uploadInlineAudio } from "../../../../lib/contentApi";
 import styles from "./blog-editor.module.css";
 
 const cx = (...a) => a.filter(Boolean).join(" ");
+const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
 /* ------------------------------------------------------------------ */
 /* constants                                                           */
@@ -67,9 +68,27 @@ const EMOJIS = [
   "💡", "🔥", "⭐", "✅", "❌", "⚠️", "📌", "📈", "📊", "🚀", "🎯", "💼",
   "🏆", "🎉", "❤️", "💬", "📅", "📎", "🔒", "🌍",
 ];
+const SHAPES = [
+  { label: "Auto", value: null },
+  { label: "1:1", value: 1 },
+  { label: "4:3", value: 1.333 },
+  { label: "3:2", value: 1.5 },
+  { label: "16:9", value: 1.778 },
+];
+
+// Every block that can be resized, aligned and dragged
+const MEDIA_NAMES = ["image", "youtube", "audio"];
+const kindOf = (name) => (name === "youtube" ? "video" : name);
+const widthKey = (name) => (name === "image" ? "width" : "boxWidth");
+
+const YT_URL = /^(https?:\/\/)?(www\.|m\.|music\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com)\/\S+$/i;
+function youtubeEmbed(url) {
+  const m = String(url || "").match(/(?:youtu\.be\/|[?&]v=|\/embed\/|\/shorts\/|\/live\/)([\w-]{6,20})/);
+  return m ? `https://www.youtube-nocookie.com/embed/${m[1]}` : "";
+}
 
 /* ------------------------------------------------------------------ */
-/* custom extensions                                                   */
+/* custom text extensions                                              */
 /* ------------------------------------------------------------------ */
 const FontSize = Extension.create({
   name: "fontSize",
@@ -124,89 +143,181 @@ const LineHeight = Extension.create({
 });
 
 /* ------------------------------------------------------------------ */
-/* image node: click to select, drag to move, corner handles to resize */
+/* resizable media blocks (image, YouTube video, audio)                */
 /* ------------------------------------------------------------------ */
-function ImageView({ node, updateAttributes, selected, editor, getPos }) {
-  const { src, alt, width, align } = node.attrs;
+const alignAttr = {
+  default: "center",
+  parseHTML: (el) => el.getAttribute("data-align") || "center",
+  renderHTML: (a) => ({ "data-align": a.align }),
+};
+const boxWidthAttr = (fallback) => ({
+  default: fallback,
+  parseHTML: (el) => el.getAttribute("data-box-width") || fallback,
+  renderHTML: (a) => ({ "data-box-width": a.boxWidth, style: `width: ${a.boxWidth}` }),
+});
+
+// Where on the screen to put the resize handles
+function handleDirs(kind, align) {
+  const left = align === "left" || align === "float-left";
+  const right = align === "right" || align === "float-right";
+  const corners = left ? ["ne", "se"] : right ? ["nw", "sw"] : ["nw", "ne", "sw", "se"];
+  const edges = left ? ["e"] : right ? ["w"] : ["e", "w"];
+  if (kind === "image") return [...corners, ...edges, "s"]; // s = height only
+  if (kind === "video") return [...corners, ...edges];
+  return edges; // audio: width only
+}
+
+function measure(box) {
+  const pm = box.closest(".ProseMirror");
+  const cs = getComputedStyle(pm);
+  const inner = pm.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const r = box.getBoundingClientRect();
+  return { inner, w: r.width, h: r.height };
+}
+
+function trackPointer(startEvent, onMove, onEnd) {
+  const startX = startEvent.clientX;
+  const startY = startEvent.clientY;
+  const move = (ev) => onMove(ev.clientX - startX, ev.clientY - startY);
+  const up = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
+    onEnd();
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
+}
+
+function MediaView({ kind, node, updateAttributes, selected }) {
+  const attrs = node.attrs;
+  const align = attrs.align || "center";
+  const wKey = kind === "image" ? "width" : "boxWidth";
   const boxRef = useRef(null);
   const [live, setLive] = useState(null);
-  const base = parseInt(width, 10);
-  const pct = live ?? (Number.isFinite(base) ? base : 100);
 
-  const handles =
-    align === "left" || align === "float-left"
-      ? ["ne", "se"]
-      : align === "right" || align === "float-right"
-        ? ["nw", "sw"]
-        : ["nw", "ne", "sw", "se"];
-
-  const select = () => {
-    const pos = getPos();
-    if (typeof pos === "number") editor.chain().setNodeSelection(pos).run();
-  };
+  const basePct = parseInt(attrs[wKey], 10);
+  const pct = live ? live.pct : Number.isFinite(basePct) ? basePct : 100;
+  const aspect = kind === "image" ? (live ? live.aspect : attrs.aspect) : null;
+  const minPct = kind === "audio" ? 30 : 10;
 
   const startResize = (e, dir) => {
     e.preventDefault();
     e.stopPropagation();
     const box = boxRef.current;
-    const pm = box.closest(".ProseMirror");
-    const cs = getComputedStyle(pm);
-    const inner = pm.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    const startX = e.clientX;
-    const startPx = box.getBoundingClientRect().width;
+    if (!box) return;
+    const m = measure(box);
+    const factor = align === "center" ? 2 : 1; // a centred block grows on both sides
     const sign = dir.includes("w") ? -1 : 1;
-    const factor = align === "center" ? 2 : 1; // a centred image grows on both sides
-    let last = Math.round((startPx / inner) * 100);
+    const natural = kind === "image" ? attrs.aspect || m.w / m.h : 16 / 9;
+    let last = {
+      pct: Math.round((m.w / m.inner) * 100),
+      aspect: kind === "image" ? attrs.aspect || null : null,
+      h: Math.round(m.h),
+    };
 
+    const wasDraggable = box.draggable;
     box.draggable = false; // stop the browser from starting a drag while resizing
-    const move = (ev) => {
-      const px = startPx + sign * factor * (ev.clientX - startX);
-      last = Math.min(100, Math.max(10, Math.round((px / inner) * 100)));
-      setLive(last);
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      box.draggable = true;
-      updateAttributes({ width: `${last}%` });
-      setLive(null);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    document.body.style.userSelect = "none";
+
+    trackPointer(
+      e,
+      (dx, dy) => {
+        if (dir === "s") {
+          // height only: keep the width, change the shape of the picture
+          const h = Math.max(48, m.h + dy);
+          last = { pct: last.pct, aspect: Math.round(clamp(m.w / h, 0.2, 6) * 1000) / 1000, h: Math.round(h) };
+        } else {
+          // width (edges) or width + height together (corners keep the shape)
+          const p = clamp(Math.round(((m.w + sign * factor * dx) / m.inner) * 100), minPct, 100);
+          last = {
+            pct: p,
+            aspect: last.aspect,
+            h: Math.round((p / 100) * m.inner / (last.aspect || natural)),
+          };
+        }
+        setLive(last);
+      },
+      () => {
+        box.draggable = wasDraggable;
+        document.body.style.userSelect = "";
+        if (kind === "image") updateAttributes({ width: `${last.pct}%`, aspect: last.aspect });
+        else updateAttributes({ boxWidth: `${last.pct}%` });
+        setLive(null);
+      }
+    );
   };
+
+  let content;
+  if (kind === "image") {
+    content = (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={attrs.src}
+        alt={attrs.alt || ""}
+        draggable={false}
+        style={aspect ? { aspectRatio: aspect, objectFit: attrs.fit || "cover" } : undefined}
+      />
+    );
+  } else if (kind === "video") {
+    const embed = youtubeEmbed(attrs.src);
+    content = embed ? (
+      <iframe src={embed} title="YouTube video" tabIndex={-1} />
+    ) : (
+      <div className={styles.mediaEmpty}>This video link isn&apos;t valid</div>
+    );
+  } else {
+    content = <audio src={attrs.src} controls preload="none" />;
+  }
+
+  const isAudio = kind === "audio";
+  const dragProps = isAudio ? {} : { draggable: true, "data-drag-handle": "" };
 
   return (
     <NodeViewWrapper
-      className={cx(styles.imgWrap, selected && styles.imgSelected)}
+      className={cx(styles.imgWrap, isAudio && styles.audioWrap, selected && styles.imgSelected)}
       data-align={align}
+      data-kind={kind}
       style={{ width: `${pct}%` }}
     >
       <div
-        className={styles.imgBox}
+        className={cx(styles.imgBox, kind === "video" && styles.videoBox, isAudio && styles.audioBox)}
         ref={boxRef}
         contentEditable={false}
-        draggable
-        data-drag-handle
-        onClick={select}
+        {...dragProps}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src} alt={alt || ""} draggable={false} />
-        <span className={styles.grip} title="Drag to move this image">
-          <Move size={14} />
-        </span>
+        {isAudio ? (
+          <span className={cx(styles.grip, styles.gripInline)} draggable data-drag-handle="" title="Drag to move this audio">
+            <Move size={14} />
+          </span>
+        ) : (
+          <span className={styles.grip} title="Drag to move">
+            <Move size={14} />
+          </span>
+        )}
+        {content}
         {selected &&
-          handles.map((d) => (
+          handleDirs(kind, align).map((d) => (
             <span
               key={d}
               className={cx(styles.handle, styles[`h${d}`])}
               onPointerDown={(e) => startResize(e, d)}
             />
           ))}
-        {live !== null && <span className={styles.sizeTag}>{live}%</span>}
+        {live && (
+          <span className={styles.sizeTag}>
+            {kind === "image" ? `${live.pct}% × ${live.h}px` : `${live.pct}%`}
+          </span>
+        )}
       </div>
     </NodeViewWrapper>
   );
 }
+
+const ImageView = (props) => <MediaView kind="image" {...props} />;
+const VideoView = (props) => <MediaView kind="video" {...props} />;
+const AudioView = (props) => <MediaView kind="audio" {...props} />;
 
 const ResizableImage = Image.extend({
   draggable: true,
@@ -216,12 +327,22 @@ const ResizableImage = Image.extend({
       width: {
         default: null,
         parseHTML: (el) => el.getAttribute("width"),
-        renderHTML: (a) => (a.width ? { width: a.width } : {}),
+        renderHTML: (a) => (a.width ? { width: a.width, style: `width: ${a.width}` } : {}),
       },
-      align: {
-        default: "center",
-        parseHTML: (el) => el.getAttribute("data-align") || "center",
-        renderHTML: (a) => ({ "data-align": a.align }),
+      align: alignAttr,
+      // width / height ratio, set when the height is changed on its own
+      aspect: {
+        default: null,
+        parseHTML: (el) => parseFloat(el.getAttribute("data-aspect")) || null,
+        renderHTML: (a) =>
+          a.aspect
+            ? { "data-aspect": a.aspect, style: `aspect-ratio: ${a.aspect}; object-fit: ${a.fit || "cover"}` }
+            : {},
+      },
+      fit: {
+        default: "cover",
+        parseHTML: (el) => el.getAttribute("data-fit") || "cover",
+        renderHTML: (a) => (a.aspect && a.fit && a.fit !== "cover" ? { "data-fit": a.fit } : {}),
       },
     };
   },
@@ -230,11 +351,67 @@ const ResizableImage = Image.extend({
   },
 });
 
-// Moves the selected image up or down by one block.
-function moveImage(editor, dir) {
+const ResizableYoutube = Youtube.extend({
+  draggable: true,
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      boxWidth: boxWidthAttr("75%"),
+      align: alignAttr,
+    };
+  },
+  addNodeView() {
+    return ReactNodeViewRenderer(VideoView);
+  },
+});
+
+const AudioBlock = Node.create({
+  name: "audio",
+  group: "block",
+  atom: true,
+  draggable: true,
+  selectable: true,
+  addAttributes() {
+    return {
+      src: { default: null },
+      boxWidth: boxWidthAttr("100%"),
+      align: alignAttr,
+    };
+  },
+  parseHTML() {
+    return [{ tag: "audio[src]" }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ["audio", mergeAttributes({ controls: "", preload: "none" }, HTMLAttributes)];
+  },
+  addNodeView() {
+    return ReactNodeViewRenderer(AudioView);
+  },
+});
+
+// After inserting a media block, select it so its handles and ribbon tab appear straight away
+function selectLastMedia(editor) {
+  const { state } = editor;
+  const { $from } = state.selection;
+  let pos = $from.pos;
+  let before = $from.nodeBefore;
+  if (!before || !MEDIA_NAMES.includes(before.type.name)) {
+    if ($from.depth === 0) return;
+    pos = $from.before();
+    before = state.doc.resolve(pos).nodeBefore;
+  }
+  if (before && MEDIA_NAMES.includes(before.type.name)) {
+    editor.chain().setNodeSelection(pos - before.nodeSize).run();
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* moving media: arrows and free drag-and-drop                         */
+/* ------------------------------------------------------------------ */
+function moveMedia(editor, dir) {
   const { state, view } = editor;
   const sel = state.selection;
-  if (!(sel instanceof NodeSelection) || sel.node.type.name !== "image") return;
+  if (!(sel instanceof NodeSelection) || !MEDIA_NAMES.includes(sel.node.type.name)) return;
   const parent = sel.$from.parent;
   const index = sel.$from.index();
   const node = sel.node;
@@ -254,6 +431,65 @@ function moveImage(editor, dir) {
   tr = tr.setSelection(NodeSelection.create(tr.doc, target));
   view.dispatch(tr.scrollIntoView());
   view.focus();
+}
+
+// The media block being dragged inside the editor, if any
+function draggedMedia(view) {
+  const slice = view.dragging && view.dragging.slice;
+  if (!slice || slice.content.childCount !== 1) return null;
+  const node = slice.content.firstChild;
+  return MEDIA_NAMES.includes(node.type.name) ? node : null;
+}
+
+// Dropping on the left / right third wraps text around it, the middle centres it
+function zoneOf(view, event) {
+  const rect = view.dom.getBoundingClientRect();
+  const cs = getComputedStyle(view.dom);
+  const left = rect.left + parseFloat(cs.paddingLeft);
+  const width = rect.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const x = (event.clientX - left) / width;
+  return x < 0.3 ? "left" : x > 0.7 ? "right" : "center";
+}
+
+function alignForZone(name, zone) {
+  const canWrap = name !== "audio";
+  if (zone === "left") return canWrap ? "float-left" : "left";
+  if (zone === "right") return canWrap ? "float-right" : "right";
+  return "center";
+}
+
+function dropMedia(view, event, slice) {
+  if (slice.content.childCount !== 1) return false;
+  const node = slice.content.firstChild;
+  if (!MEDIA_NAMES.includes(node.type.name)) return false;
+  const sel = view.state.selection;
+  if (!(sel instanceof NodeSelection) || sel.node.type.name !== node.type.name) return false;
+
+  const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
+  if (!coords) return false;
+
+  // Work out the gap between two top-level blocks that is closest to the pointer
+  const $p = view.state.doc.resolve(coords.pos);
+  let insertAt;
+  if ($p.depth === 0) {
+    insertAt = $p.pos;
+  } else {
+    const start = $p.before(1);
+    const dom = view.nodeDOM(start);
+    const r = dom && dom.getBoundingClientRect ? dom.getBoundingClientRect() : null;
+    insertAt = r && event.clientY < r.top + r.height / 2 ? start : $p.after(1);
+  }
+
+  const align = alignForZone(node.type.name, zoneOf(view, event));
+  const moved = node.type.create({ ...node.attrs, align }, null, node.marks);
+
+  let tr = view.state.tr.delete(sel.from, sel.to);
+  const at = tr.mapping.map(insertAt);
+  tr = tr.insert(at, moved);
+  tr = tr.setSelection(NodeSelection.create(tr.doc, at)).scrollIntoView();
+  view.dispatch(tr);
+  view.dom.removeAttribute("data-zone");
+  return true;
 }
 
 /* ------------------------------------------------------------------ */
@@ -387,34 +623,265 @@ function GridPicker({ onPick }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* image controls shared by the ribbon tab and the floating bar        */
+/* in-page input dialog (replaces the browser's window.prompt)         */
 /* ------------------------------------------------------------------ */
-function useImageState(editor) {
-  return useEditorState({
-    editor,
-    selector: ({ editor: e }) => {
-      const a = e.getAttributes("image");
-      return { width: parseInt(a.width, 10) || 100, align: a.align || "center", alt: a.alt || "" };
+function InputDialog({ config, onClose }) {
+  const dialogRef = useRef(null);
+  const inputRef = useRef(null);
+  const [value, setValue] = useState("");
+  const [problem, setProblem] = useState("");
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (config && !dialog.open) {
+      setValue(config.initial || "");
+      setProblem("");
+      dialog.showModal();
+      requestAnimationFrame(() => inputRef.current?.select());
+    }
+    if (!config && dialog.open) dialog.close();
+  }, [config]);
+
+  const submit = (e) => {
+    e.preventDefault();
+    const v = value.trim();
+    const bad = config.validate ? config.validate(v) : "";
+    if (bad) return setProblem(bad);
+    const result = config.onSubmit(v);
+    if (typeof result === "string" && result) return setProblem(result);
+    onClose();
+  };
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className={styles.dlg}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      {config && (
+        <form className={styles.dlgPanel} onSubmit={submit}>
+          <h2 className={styles.dlgTitle}>{config.title}</h2>
+          <label className={styles.dlgLabel} htmlFor="editor-dialog-input">{config.label}</label>
+          <input
+            id="editor-dialog-input"
+            ref={inputRef}
+            className={styles.dlgInput}
+            value={value}
+            placeholder={config.placeholder}
+            onChange={(e) => {
+              setValue(e.target.value);
+              setProblem("");
+            }}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          {config.hint && <p className={styles.dlgHint}>{config.hint}</p>}
+          {problem && <p className={styles.dlgErr} role="alert">{problem}</p>}
+          <div className={styles.dlgFooter}>
+            {config.extra && (
+              <button
+                type="button"
+                className={cx(styles.dlgBtn, styles.dlgDanger)}
+                onClick={() => {
+                  config.extra.run();
+                  onClose();
+                }}
+              >
+                {config.extra.label}
+              </button>
+            )}
+            <span className={styles.grow} />
+            <button type="button" className={cx(styles.dlgBtn, styles.dlgGhost)} onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" className={cx(styles.dlgBtn, styles.dlgPrimary)}>
+              {config.submitLabel || "OK"}
+            </button>
+          </div>
+        </form>
+      )}
+    </dialog>
+  );
+}
+
+function askLink(editor, ask) {
+  const prev = editor.getAttributes("link").href || "";
+  ask({
+    title: prev ? "Edit link" : "Add a link",
+    label: "Link address",
+    initial: prev,
+    placeholder: "https://example.com",
+    submitLabel: prev ? "Update link" : "Add link",
+    hint: "Select some text first to turn it into a link.",
+    validate: (v) =>
+      /^(https?:\/\/|mailto:)\S+$/i.test(v) ? "" : "Enter a full address starting with http:// or https://",
+    onSubmit: (v) => {
+      const c = editor.chain().focus();
+      if (editor.state.selection.empty && !editor.isActive("link")) {
+        // nothing selected: insert the address itself as a link
+        c.insertContent({ type: "text", text: v, marks: [{ type: "link", attrs: { href: v } }] }).run();
+      } else {
+        c.extendMarkRange("link").setLink({ href: v }).run();
+      }
+    },
+    extra: prev ? { label: "Remove link", run: () => editor.chain().focus().extendMarkRange("link").unsetLink().run() } : null,
+  });
+}
+
+function askVideo(editor, ask, current) {
+  ask({
+    title: current ? "Change video link" : "Embed a YouTube video",
+    label: "YouTube link",
+    initial: current || "",
+    placeholder: "https://www.youtube.com/watch?v=...",
+    submitLabel: current ? "Update video" : "Embed video",
+    hint: "Paste a youtube.com or youtu.be address.",
+    validate: (v) => (YT_URL.test(v) && youtubeEmbed(v) ? "" : "That doesn't look like a YouTube link."),
+    onSubmit: (v) => {
+      if (current) {
+        editor.chain().focus().updateAttributes("youtube", { src: v }).run();
+        return;
+      }
+      const ok = editor
+        .chain()
+        .focus()
+        .setYoutubeVideo({ src: v, width: 640, height: 360, boxWidth: "75%", align: "center" })
+        .run();
+      if (!ok) return "That doesn't look like a YouTube link.";
+      selectLastMedia(editor);
     },
   });
 }
 
 /* ------------------------------------------------------------------ */
+/* contextual tab for the selected image / video / audio               */
+/* ------------------------------------------------------------------ */
+function MediaTab({ editor, name, ask }) {
+  const kind = kindOf(name);
+  const key = widthKey(name);
+  const s = useEditorState({
+    editor,
+    selector: ({ editor: e }) => {
+      const a = e.getAttributes(name);
+      return {
+        pct: parseInt(a[key], 10) || 100,
+        align: a.align || "center",
+        alt: a.alt || "",
+        aspect: a.aspect || null,
+        fit: a.fit || "cover",
+        src: a.src || "",
+      };
+    },
+  });
+  const set = (attrs) => editor.chain().focus().updateAttributes(name, attrs).run();
+  const setPct = (p) => set({ [key]: `${p}%` });
+  const minPct = kind === "audio" ? 30 : 10;
+  const presets = kind === "audio" ? [50, 75, 100] : [25, 50, 75, 100];
+  const canWrap = kind !== "audio";
+
+  return (
+    <>
+      <Group title="Size (drag the handles on the page too)">
+        {presets.map((p) => (
+          <IB key={p} label={`${p}%`} active={s.pct === p} onClick={() => setPct(p)} />
+        ))}
+        <input
+          type="range"
+          min={minPct}
+          max="100"
+          step="5"
+          value={s.pct}
+          className={styles.range}
+          aria-label="Width"
+          onChange={(e) => setPct(e.target.value)}
+        />
+        <span className={styles.rangeVal}>{s.pct}%</span>
+      </Group>
+
+      {kind === "image" && (
+        <Group title="Height / shape">
+          {SHAPES.map((sh) => (
+            <IB
+              key={sh.label}
+              label={sh.label}
+              active={sh.value === null ? !s.aspect : Math.abs((s.aspect || 0) - sh.value) < 0.01}
+              onClick={() => set({ aspect: sh.value })}
+            />
+          ))}
+          <IB label="Crop" title="Crop the picture to fit its shape" active={s.fit === "cover"} disabled={!s.aspect} onClick={() => set({ fit: "cover" })} />
+          <IB label="Stretch" title="Stretch the picture to fit its shape" active={s.fit === "fill"} disabled={!s.aspect} onClick={() => set({ fit: "fill" })} />
+        </Group>
+      )}
+
+      <Group title="Align">
+        <IB icon={AlignLeft} title="Left" active={s.align === "left"} onClick={() => set({ align: "left" })} />
+        <IB icon={AlignCenter} title="Centre" active={s.align === "center"} onClick={() => set({ align: "center" })} />
+        <IB icon={AlignRight} title="Right" active={s.align === "right"} onClick={() => set({ align: "right" })} />
+      </Group>
+
+      {canWrap && (
+        <Group title="Text wrap">
+          <IB icon={PanelLeft} label="Wrap left" title="Sits on the left, text flows around it" active={s.align === "float-left"} onClick={() => set({ align: "float-left" })} />
+          <IB icon={PanelRight} label="Wrap right" title="Sits on the right, text flows around it" active={s.align === "float-right"} onClick={() => set({ align: "float-right" })} />
+        </Group>
+      )}
+
+      <Group title="Position (or just drag it)">
+        <IB icon={ArrowUp} label="Up" onClick={() => moveMedia(editor, -1)} />
+        <IB icon={ArrowDown} label="Down" onClick={() => moveMedia(editor, 1)} />
+      </Group>
+
+      <Group title="More">
+        {kind === "image" && (
+          <IB
+            icon={Pencil}
+            label="Alt text"
+            title="Image description for accessibility"
+            onClick={() =>
+              ask({
+                title: "Image description",
+                label: "Describe this image (for accessibility)",
+                initial: s.alt,
+                placeholder: "A team meeting in the office",
+                submitLabel: "Save",
+                onSubmit: (v) => set({ alt: v }),
+              })
+            }
+          />
+        )}
+        {kind === "video" && (
+          <IB icon={Pencil} label="Change link" onClick={() => askVideo(editor, ask, s.src)} />
+        )}
+        <IB icon={Trash2} label="Delete" danger onClick={() => editor.chain().focus().deleteSelection().run()} />
+      </Group>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* ribbon                                                              */
 /* ------------------------------------------------------------------ */
-function Ribbon({ editor, onPickImage, fullscreen, onToggleFullscreen }) {
+function Ribbon({ editor, ask, onPickImage, onPickAudio, fullscreen, onToggleFullscreen }) {
   const [tab, setTab] = useState("home");
 
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => {
       const ts = e.getAttributes("textStyle");
-      const images = [];
+      const media = [];
       e.state.doc.descendants((n, pos) => {
-        if (n.type.name === "image") images.push({ pos, src: n.attrs.src });
+        if (MEDIA_NAMES.includes(n.type.name)) media.push({ pos, type: n.type.name, src: n.attrs.src });
       });
       return {
-        images,
+        media,
+        selectedMedia: MEDIA_NAMES.find((n) => e.isActive(n)) || "",
         canUndo: e.can().undo(),
         canRedo: e.can().redo(),
         heading: [1, 2, 3, 4].find((l) => e.isActive("heading", { level: l })) || "p",
@@ -443,33 +910,18 @@ function Ribbon({ editor, onPickImage, fullscreen, onToggleFullscreen }) {
         codeBlock: e.isActive("codeBlock"),
         link: e.isActive("link"),
         inTable: e.isActive("table"),
-        image: e.isActive("image"),
       };
     },
   });
-  const img = useImageState(editor);
 
-  // Table and Image tabs open by themselves when you click into a table or an image.
+  // The Table / Image / Video / Audio tab opens by itself when you click into one
   useEffect(() => {
-    if (s.image) setTab("image");
+    if (s.selectedMedia) setTab(kindOf(s.selectedMedia));
     else if (s.inTable) setTab("table");
-    else setTab((t) => (t === "image" || t === "table" ? "home" : t));
-  }, [s.image, s.inTable]);
+    else setTab((t) => (["image", "video", "audio", "table"].includes(t) ? "home" : t));
+  }, [s.selectedMedia, s.inTable]);
 
   const c = () => editor.chain().focus();
-  const setImg = (attrs) => c().updateAttributes("image", attrs).run();
-
-  const setLink = () => {
-    const prev = editor.getAttributes("link").href || "";
-    const url = window.prompt("Link URL (leave empty to remove)", prev);
-    if (url === null) return;
-    if (url === "") c().extendMarkRange("link").unsetLink().run();
-    else c().extendMarkRange("link").setLink({ href: url }).run();
-  };
-  const addVideo = () => {
-    const url = window.prompt("Paste a YouTube link");
-    if (url) c().setYoutubeVideo({ src: url, width: 640, height: 360 }).run();
-  };
   const indent = (dir) => {
     const type = editor.isActive("taskItem") ? "taskItem" : "listItem";
     if (dir > 0) c().sinkListItem(type).run();
@@ -481,7 +933,9 @@ function Ribbon({ editor, onPickImage, fullscreen, onToggleFullscreen }) {
     { id: "paragraph", label: "Paragraph" },
     { id: "insert", label: "Insert" },
     ...(s.inTable ? [{ id: "table", label: "Table", ctx: true }] : []),
-    ...(s.image ? [{ id: "image", label: "Image", ctx: true }] : []),
+    ...(s.selectedMedia
+      ? [{ id: kindOf(s.selectedMedia), label: kindOf(s.selectedMedia)[0].toUpperCase() + kindOf(s.selectedMedia).slice(1), ctx: true }]
+      : []),
   ];
 
   return (
@@ -641,7 +1095,8 @@ function Ribbon({ editor, onPickImage, fullscreen, onToggleFullscreen }) {
           <>
             <Group title="Media">
               <IB big icon={ImagePlus} label="Image" title="Upload an image (you can also paste or drop one)" onClick={onPickImage} />
-              <IB big icon={Video} label="Video" title="Embed a YouTube video" onClick={addVideo} />
+              <IB big icon={Video} label="Video" title="Embed a YouTube video" onClick={() => askVideo(editor, ask)} />
+              <IB big icon={Music} label="Audio" title="Upload an audio file (mp3, wav, ogg, m4a)" onClick={onPickAudio} />
             </Group>
 
             <Group title="Table">
@@ -658,7 +1113,7 @@ function Ribbon({ editor, onPickImage, fullscreen, onToggleFullscreen }) {
             </Group>
 
             <Group title="Extras">
-              <IB big icon={LinkIcon} label="Link" active={s.link} onClick={setLink} />
+              <IB big icon={LinkIcon} label="Link" active={s.link} onClick={() => askLink(editor, ask)} />
               <DropMenu title="Emoji" width={236} trigger={<><Smile size={20} /><span className={styles.ibLabel}>Emoji</span></>}>
                 {(close) => (
                   <div className={styles.emojiGrid}>
@@ -681,24 +1136,30 @@ function Ribbon({ editor, onPickImage, fullscreen, onToggleFullscreen }) {
               </DropMenu>
             </Group>
 
-            <Group title={`Images in this post (${s.images.length}), click to select`}>
-              {s.images.length === 0 ? (
+            <Group title={`Media in this post (${s.media.length}), click to select`}>
+              {s.media.length === 0 ? (
                 <span className={styles.muted}>None yet</span>
               ) : (
                 <div className={styles.thumbStrip}>
-                  {s.images.map((im, i) => (
+                  {s.media.map((m, i) => (
                     <button
                       type="button"
-                      key={`${im.pos}-${im.src}`}
+                      key={`${m.pos}-${m.src}`}
                       className={styles.miniThumb}
-                      title={`Select image ${i + 1}`}
+                      title={`Select ${kindOf(m.type)} ${i + 1}`}
                       onMouseDown={(e) => {
                         e.preventDefault();
-                        c().setNodeSelection(im.pos).scrollIntoView().run();
+                        c().setNodeSelection(m.pos).scrollIntoView().run();
                       }}
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={im.src} alt="" />
+                      {m.type === "image" ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={m.src} alt="" />
+                      ) : m.type === "youtube" ? (
+                        <Video size={18} />
+                      ) : (
+                        <Music size={18} />
+                      )}
                     </button>
                   ))}
                 </div>
@@ -730,49 +1191,8 @@ function Ribbon({ editor, onPickImage, fullscreen, onToggleFullscreen }) {
           </>
         )}
 
-        {tab === "image" && (
-          <>
-            <Group title="Size">
-              {[25, 50, 75, 100].map((p) => (
-                <IB key={p} label={`${p}%`} active={img.width === p} onClick={() => setImg({ width: `${p}%` })} />
-              ))}
-              <input
-                type="range"
-                min="10"
-                max="100"
-                step="5"
-                value={img.width}
-                className={styles.range}
-                aria-label="Image width"
-                onChange={(e) => setImg({ width: `${e.target.value}%` })}
-              />
-              <span className={styles.rangeVal}>{img.width}%</span>
-            </Group>
-            <Group title="Align">
-              <IB icon={AlignLeft} title="Left" active={img.align === "left"} onClick={() => setImg({ align: "left" })} />
-              <IB icon={AlignCenter} title="Centre" active={img.align === "center"} onClick={() => setImg({ align: "center" })} />
-              <IB icon={AlignRight} title="Right" active={img.align === "right"} onClick={() => setImg({ align: "right" })} />
-            </Group>
-            <Group title="Text wrap">
-              <IB icon={PanelLeft} label="Wrap left" title="Image on the left, text flows around it" active={img.align === "float-left"} onClick={() => setImg({ align: "float-left" })} />
-              <IB icon={PanelRight} label="Wrap right" title="Image on the right, text flows around it" active={img.align === "float-right"} onClick={() => setImg({ align: "float-right" })} />
-            </Group>
-            <Group title="Position">
-              <IB icon={ArrowUp} label="Move up" onClick={() => moveImage(editor, -1)} />
-              <IB icon={ArrowDown} label="Move down" onClick={() => moveImage(editor, 1)} />
-            </Group>
-            <Group title="More">
-              <IB
-                label="Alt text"
-                title="Image description for accessibility"
-                onClick={() => {
-                  const alt = window.prompt("Describe this image (for accessibility)", img.alt);
-                  if (alt !== null) setImg({ alt });
-                }}
-              />
-              <IB icon={Trash2} label="Delete" danger onClick={() => c().deleteSelection().run()} />
-            </Group>
-          </>
+        {s.selectedMedia && tab === kindOf(s.selectedMedia) && (
+          <MediaTab editor={editor} name={s.selectedMedia} ask={ask} />
         )}
       </div>
     </div>
@@ -782,7 +1202,7 @@ function Ribbon({ editor, onPickImage, fullscreen, onToggleFullscreen }) {
 /* ------------------------------------------------------------------ */
 /* floating bars                                                       */
 /* ------------------------------------------------------------------ */
-function TextBubble({ editor }) {
+function TextBubble({ editor, ask }) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -804,7 +1224,7 @@ function TextBubble({ editor }) {
       editor={editor}
       pluginKey="textBubble"
       tippyOptions={{ duration: 100, placement: "top", maxWidth: "none" }}
-      shouldShow={({ editor: e, from, to }) => from !== to && !e.isActive("image")}
+      shouldShow={({ editor: e, from, to }) => from !== to && !MEDIA_NAMES.some((n) => e.isActive(n))}
     >
       <div className={styles.bubble}>
         <IB icon={Bold} title="Bold" active={s.bold} onClick={() => c().toggleBold().run()} />
@@ -817,54 +1237,60 @@ function TextBubble({ editor }) {
         <IB icon={Quote} title="Quote" active={s.quote} onClick={() => c().toggleBlockquote().run()} />
         <span className={styles.bubbleSep} />
         <IB icon={Highlighter} title="Highlight" active={s.highlight} onClick={() => c().toggleHighlight({ color: "#fff59d" }).run()} />
-        <IB
-          icon={LinkIcon}
-          title="Link"
-          active={s.link}
-          onClick={() => {
-            const prev = editor.getAttributes("link").href || "";
-            const url = window.prompt("Link URL (leave empty to remove)", prev);
-            if (url === null) return;
-            if (url === "") c().extendMarkRange("link").unsetLink().run();
-            else c().extendMarkRange("link").setLink({ href: url }).run();
-          }}
-        />
+        <IB icon={LinkIcon} title="Link" active={s.link} onClick={() => askLink(editor, ask)} />
       </div>
     </BubbleMenu>
   );
 }
 
-function ImageBubble({ editor }) {
-  const s = useImageState(editor);
-  const set = (attrs) => editor.chain().focus().updateAttributes("image", attrs).run();
+function MediaBubble({ editor }) {
+  const s = useEditorState({
+    editor,
+    selector: ({ editor: e }) => {
+      const name = MEDIA_NAMES.find((n) => e.isActive(n)) || "";
+      const a = name ? e.getAttributes(name) : {};
+      return {
+        name,
+        pct: parseInt(a[widthKey(name)], 10) || 100,
+        align: a.align || "center",
+      };
+    },
+  });
+  const set = (attrs) => editor.chain().focus().updateAttributes(s.name, attrs).run();
+  const key = widthKey(s.name);
+  const audio = s.name === "audio";
 
   return (
     <BubbleMenu
       editor={editor}
-      pluginKey="imageBubble"
+      pluginKey="mediaBubble"
       tippyOptions={{ duration: 100, placement: "top", maxWidth: "none" }}
-      shouldShow={({ editor: e }) => e.isActive("image")}
+      shouldShow={({ editor: e }) => MEDIA_NAMES.some((n) => e.isActive(n))}
     >
       <div className={styles.bubble}>
-        {[25, 50, 75, 100].map((p) => (
-          <IB key={p} label={`${p}%`} active={s.width === p} onClick={() => set({ width: `${p}%` })} />
+        {(audio ? [50, 75, 100] : [25, 50, 75, 100]).map((p) => (
+          <IB key={p} label={`${p}%`} active={s.pct === p} onClick={() => set({ [key]: `${p}%` })} />
         ))}
         <span className={styles.bubbleSep} />
         <IB icon={AlignLeft} title="Align left" active={s.align === "left"} onClick={() => set({ align: "left" })} />
         <IB icon={AlignCenter} title="Align centre" active={s.align === "center"} onClick={() => set({ align: "center" })} />
         <IB icon={AlignRight} title="Align right" active={s.align === "right"} onClick={() => set({ align: "right" })} />
-        <IB icon={PanelLeft} title="Wrap text, image on the left" active={s.align === "float-left"} onClick={() => set({ align: "float-left" })} />
-        <IB icon={PanelRight} title="Wrap text, image on the right" active={s.align === "float-right"} onClick={() => set({ align: "float-right" })} />
+        {!audio && (
+          <>
+            <IB icon={PanelLeft} title="Wrap text, on the left" active={s.align === "float-left"} onClick={() => set({ align: "float-left" })} />
+            <IB icon={PanelRight} title="Wrap text, on the right" active={s.align === "float-right"} onClick={() => set({ align: "float-right" })} />
+          </>
+        )}
         <span className={styles.bubbleSep} />
-        <IB icon={ArrowUp} title="Move up" onClick={() => moveImage(editor, -1)} />
-        <IB icon={ArrowDown} title="Move down" onClick={() => moveImage(editor, 1)} />
-        <IB icon={Trash2} title="Delete image" danger onClick={() => editor.chain().focus().deleteSelection().run()} />
+        <IB icon={ArrowUp} title="Move up" onClick={() => moveMedia(editor, -1)} />
+        <IB icon={ArrowDown} title="Move down" onClick={() => moveMedia(editor, 1)} />
+        <IB icon={Trash2} title="Delete" danger onClick={() => editor.chain().focus().deleteSelection().run()} />
       </div>
     </BubbleMenu>
   );
 }
 
-function Counter({ editor }) {
+function Counter({ editor, status }) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -875,9 +1301,13 @@ function Counter({ editor }) {
   return (
     <div className={styles.editorFooter}>
       <span>{s.words} words · {s.chars} characters</span>
-      <span className={styles.footerHint}>
-        Click an image to resize (drag corners), move (drag it) or wrap text · Tab indents lists
-      </span>
+      {status ? (
+        <span className={styles.footerStatus}>{status}</span>
+      ) : (
+        <span className={styles.footerHint}>
+          Drag an image, video or audio anywhere: drop on the left or right edge to wrap text around it
+        </span>
+      )}
     </div>
   );
 }
@@ -886,15 +1316,18 @@ function Counter({ editor }) {
 /* editor                                                              */
 /* ------------------------------------------------------------------ */
 export default function RichTextEditor({ value, onChange, onError }) {
-  const fileRef = useRef(null);
+  const imageFileRef = useRef(null);
+  const audioFileRef = useRef(null);
   const editorRef = useRef(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [dialog, setDialog] = useState(null);
+  const [status, setStatus] = useState("");
 
   useEffect(() => {
     if (!fullscreen) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const onKey = (e) => e.key === "Escape" && setFullscreen(false);
+    const onKey = (e) => e.key === "Escape" && !document.querySelector("dialog[open]") && setFullscreen(false);
     window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = prev;
@@ -903,6 +1336,7 @@ export default function RichTextEditor({ value, onChange, onError }) {
   }, [fullscreen]);
 
   const insertImageFile = async (file) => {
+    setStatus("Uploading image…");
     try {
       const url = await uploadInlineImage(file);
       // 60% width by default so a new image is never huge
@@ -911,9 +1345,43 @@ export default function RichTextEditor({ value, onChange, onError }) {
         .focus()
         .setImage({ src: url, alt: "", width: "60%", align: "center" })
         .run();
+      if (editorRef.current) selectLastMedia(editorRef.current);
     } catch (err) {
       onError?.(err?.data?.detail || "Image upload failed.");
+    } finally {
+      setStatus("");
     }
+  };
+
+  const insertAudioFile = async (file) => {
+    setStatus("Uploading audio…");
+    try {
+      const url = await uploadInlineAudio(file);
+      editorRef.current
+        ?.chain()
+        .focus()
+        .insertContent({ type: "audio", attrs: { src: url, boxWidth: "100%", align: "center" } })
+        .run();
+      if (editorRef.current) selectLastMedia(editorRef.current);
+    } catch (err) {
+      onError?.(err?.data?.detail || "Audio upload failed.");
+    } finally {
+      setStatus("");
+    }
+  };
+
+  const handleFiles = (files) => {
+    let any = false;
+    for (const f of files) {
+      if (f.type.startsWith("image/")) {
+        insertImageFile(f);
+        any = true;
+      } else if (f.type.startsWith("audio/")) {
+        insertAudioFile(f);
+        any = true;
+      }
+    }
+    return any;
   };
 
   const editor = useEditor({
@@ -942,7 +1410,8 @@ export default function RichTextEditor({ value, onChange, onError }) {
       TableRow,
       TableHeader,
       TableCell,
-      Youtube.configure({ nocookie: true, controls: true, width: 640, height: 360 }),
+      ResizableYoutube.configure({ nocookie: true, controls: true, width: 640, height: 360 }),
+      AudioBlock,
       Typography,
       CharacterCount,
       Placeholder.configure({ placeholder: "Start writing your post…" }),
@@ -951,22 +1420,35 @@ export default function RichTextEditor({ value, onChange, onError }) {
     editorProps: {
       attributes: { class: styles.prose },
       handlePaste(_view, event) {
-        const files = [...(event.clipboardData?.files || [])].filter((f) =>
-          f.type.startsWith("image/")
-        );
+        const files = [...(event.clipboardData?.files || [])];
+        return files.length ? handleFiles(files) : false;
+      },
+      handleDrop(view, event, slice, moved) {
+        if (moved) return dropMedia(view, event, slice); // moving a block inside the text
+        const files = [...(event.dataTransfer?.files || [])];
         if (!files.length) return false;
-        files.forEach(insertImageFile);
+        if (!handleFiles(files)) return false;
+        event.preventDefault();
         return true;
       },
-      handleDrop(_view, event, _slice, moved) {
-        if (moved) return false; // moving an existing image inside the text
-        const files = [...(event.dataTransfer?.files || [])].filter((f) =>
-          f.type.startsWith("image/")
-        );
-        if (!files.length) return false;
-        event.preventDefault();
-        files.forEach(insertImageFile);
-        return true;
+      handleDOMEvents: {
+        // Shows which third of the page the block would land in
+        dragover(view, event) {
+          if (draggedMedia(view)) view.dom.setAttribute("data-zone", zoneOf(view, event));
+          return false;
+        },
+        dragleave(view, event) {
+          if (!view.dom.contains(event.relatedTarget)) view.dom.removeAttribute("data-zone");
+          return false;
+        },
+        dragend(view) {
+          view.dom.removeAttribute("data-zone");
+          return false;
+        },
+        drop(view) {
+          view.dom.removeAttribute("data-zone");
+          return false;
+        },
       },
     },
     onUpdate: ({ editor }) => onChange(editor.isEmpty ? "" : editor.getHTML()),
@@ -980,14 +1462,16 @@ export default function RichTextEditor({ value, onChange, onError }) {
       <div className={styles.toolbarWrap}>
         <Ribbon
           editor={editor}
-          onPickImage={() => fileRef.current?.click()}
+          ask={setDialog}
+          onPickImage={() => imageFileRef.current?.click()}
+          onPickAudio={() => audioFileRef.current?.click()}
           fullscreen={fullscreen}
           onToggleFullscreen={() => setFullscreen((f) => !f)}
         />
       </div>
 
       <input
-        ref={fileRef}
+        ref={imageFileRef}
         type="file"
         accept="image/png,image/jpeg,image/webp,image/gif"
         hidden
@@ -997,12 +1481,25 @@ export default function RichTextEditor({ value, onChange, onError }) {
           e.target.value = "";
         }}
       />
+      <input
+        ref={audioFileRef}
+        type="file"
+        accept="audio/mpeg,audio/wav,audio/x-wav,audio/ogg,audio/mp4,audio/aac,.mp3,.wav,.ogg,.m4a,.aac"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) insertAudioFile(f);
+          e.target.value = "";
+        }}
+      />
 
-      <TextBubble editor={editor} />
-      <ImageBubble editor={editor} />
+      <TextBubble editor={editor} ask={setDialog} />
+      <MediaBubble editor={editor} />
 
       <EditorContent editor={editor} className={styles.editorArea} />
-      <Counter editor={editor} />
+      <Counter editor={editor} status={status} />
+
+      <InputDialog config={dialog} onClose={() => setDialog(null)} />
     </div>
   );
 }
