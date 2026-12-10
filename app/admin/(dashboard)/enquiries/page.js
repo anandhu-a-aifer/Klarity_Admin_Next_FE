@@ -26,7 +26,7 @@ const empty = {
 };
 
 // search / sort / filter setup (kept outside the component so it stays stable)
-const SEARCH_KEYS = ["name", "email_id", "phone_number", "message"];
+const SEARCH_KEYS = ["name", "email_id", "phone_number"];
 const SORTS = [
   { id: "new", label: "Newest first", key: "created_at", type: "date", dir: -1 },
   { id: "old", label: "Oldest first", key: "created_at", type: "date", dir: 1 },
@@ -336,7 +336,7 @@ export default function EnquiriesPage() {
         </form>
       )}
 
-      {!loading && items.length > 0 && <ListTools tools={tools} placeholder="Search name, email, phone or message…" />}
+      {!loading && items.length > 0 && <ListTools tools={tools} placeholder="Search name, email, or phone " />}
 
       {loading ? (
         <p className={styles.empty}>Loading...</p>

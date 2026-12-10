@@ -6,6 +6,7 @@ import { errorText, listOf } from "../../../../lib/helpers";
 import styles from "../admin.module.css";
 import photo from "./photo.module.css";
 import ConfirmDialog, { useDeleteConfirm } from "../_components/ConfirmDialog";
+import ViewTeamMemberModal from "./ViewTeamMemberModal";
 import useScrollToError from "../_components/useScrollToError";
 import Pagination, { usePagination, useFitPageSize } from "../_components/Pagination";
 import ListTools, { useListTools } from "../_components/ListTools";
@@ -20,7 +21,7 @@ const empty = {
 };
 
 // search / sort / filter setup (kept outside the component so it stays stable)
-const SEARCH_KEYS = ["name", "designation", "email_id", "phone_number", "short_biography"];
+const SEARCH_KEYS = ["name", "designation", "email_id", "phone_number"];
 const SORTS = [
   { id: "", label: "Default order" },
   { id: "az", label: "Name A → Z", key: "name", type: "text", dir: 1 },
@@ -71,6 +72,7 @@ export default function TeamMembersPage() {
   const [file, setFile] = useState(null);
   const [fileKey, setFileKey] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [viewing, setViewing] = useState(null);
   const tableRef = useRef(null);
   const tools = useListTools(items, { searchKeys: SEARCH_KEYS, sorts: SORTS, select: DESIGNATION_FILTER });
   const fit = useFitPageSize(tableRef, tools.filtered.length > 0, { watch: showForm });
@@ -318,7 +320,7 @@ export default function TeamMembersPage() {
         </form>
       )}
 
-      {!loading && items.length > 0 && <ListTools tools={tools} placeholder="Search name, designation, email, phone or bio…" />}
+      {!loading && items.length > 0 && <ListTools tools={tools} placeholder="Search name, designation, email or phone…" />}
 
       {loading ? (
         <p className={styles.empty}>Loading...</p>
@@ -377,6 +379,13 @@ export default function TeamMembersPage() {
                   <td className={styles.actions}>
                     <button
                       className={styles.btn}
+                      onClick={() => setViewing(item)}
+                      aria-label={`View ${item.name}`}
+                    >
+                      View
+                    </button>
+                    <button
+                      className={styles.btn}
                       onClick={() => openEdit(item)}
                     >
                       Edit
@@ -396,6 +405,18 @@ export default function TeamMembersPage() {
         </div>
       )}
       {!loading && <Pagination pager={pager} />}
+
+      {viewing && (
+        <ViewTeamMemberModal
+          member={viewing}
+          onClose={() => setViewing(null)}
+          onEdit={() => {
+            const member = viewing;
+            setViewing(null);
+            openEdit(member);
+          }}
+        />
+      )}
 
       <ConfirmDialog
         open={Boolean(del.target)}
