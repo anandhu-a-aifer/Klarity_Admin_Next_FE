@@ -6,14 +6,16 @@ import {
   apiPost,
   apiPatch,
   apiDelete,
-  apiDownload,
+  apiDownloadPost,
 } from "../../../../lib/api";
 import { errorText, listOf } from "../../../../lib/helpers";
 import { formatDateTime } from "../../../../lib/formatDate";
 import styles from "../admin.module.css";
 import ViewEnquiryModal from "./ViewEnquiryModal";
 import ConfirmDialog, { useDeleteConfirm } from "../_components/ConfirmDialog";
+import useScrollToError from "../_components/useScrollToError";
 import Pagination, { usePagination, useFitPageSize } from "../_components/Pagination";
+import ListTools, { useListTools } from "../_components/ListTools";
 
 const empty = {
   name: "",
@@ -22,6 +24,51 @@ const empty = {
   profile_link: "",
   message: "",
 };
+
+// search / sort / filter setup (kept outside the component so it stays stable)
+const SEARCH_KEYS = ["name", "email_id", "phone_number", "message"];
+const SORTS = [
+  { id: "new", label: "Newest first", key: "created_at", type: "date", dir: -1 },
+  { id: "old", label: "Oldest first", key: "created_at", type: "date", dir: 1 },
+  { id: "az", label: "Name A → Z", key: "name", type: "text", dir: 1 },
+  { id: "za", label: "Name Z → A", key: "name", type: "text", dir: -1 },
+];
+
+// Spreadsheet programs run text that starts with = + - @ as a formula, so defuse it
+const csvCell = (value) => {
+  let text = value == null ? "" : String(value);
+  if (/^\s*[=+\-@]/.test(text) || /^[\t\r]/.test(text)) text = "'" + text;
+  return `"${text.replace(/"/g, '""')}"`;
+};
+const pad = (n) => String(n).padStart(2, "0");
+const localStamp = (iso) => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+};
+
+// Builds the CSV in the browser from the rows currently shown (S.No is 1..N in that order)
+function downloadCsv(rows) {
+  const head = ["S.No", "name", "phone_number", "email_id", "profile_link", "message", "created_at"];
+  const lines = [head.map(csvCell).join(",")];
+  rows.forEach((e, i) => {
+    lines.push(
+      [i + 1, e.name, e.phone_number, e.email_id, e.profile_link, e.message, localStamp(e.created_at)]
+        .map(csvCell)
+        .join(",")
+    );
+  });
+  // the BOM makes Excel read non-English text correctly
+  const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "enquiries.csv";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
 
 const PHONE_REGEX = /^\+?[0-9]{7,15}$/;
 const PHONE_ERROR =
@@ -36,6 +83,7 @@ export default function EnquiriesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const errorRef = useScrollToError(error);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(empty);
@@ -43,8 +91,9 @@ export default function EnquiriesPage() {
   const [exporting, setExporting] = useState(""); // "" | "csv" | "pdf"
   const [viewing, setViewing] = useState(null);
   const tableRef = useRef(null);
-  const fit = useFitPageSize(tableRef, items.length > 0, { watch: showForm });
-  const pager = usePagination(items, fit.size);
+  const tools = useListTools(items, { searchKeys: SEARCH_KEYS, sorts: SORTS, defaultSort: "new", dateKey: "created_at" });
+  const fit = useFitPageSize(tableRef, tools.filtered.length > 0, { watch: showForm });
+  const pager = usePagination(tools.filtered, fit.size, tools.key);
 
   const load = useCallback(async () => {
     try {
@@ -150,15 +199,24 @@ export default function EnquiriesPage() {
     }
   });
 
+  // true when a search, filter or non-default sort changes what is on screen
+  const viewChanged = tools.searching || tools.ui.sort !== tools.ui.defaultSort;
+
   async function handleExport(kind) {
     setExporting(kind);
     setError("");
     try {
+      const rows = tools.filtered; // exactly what the table shows: search, filters and sort
       if (kind === "pdf") {
-        await apiDownload("/enquiries/export-pdf/", "enquiries.pdf");
+        await apiDownloadPost("/enquiries/export-pdf/", { ids: rows.map((r) => r.id) }, "enquiries.pdf");
       } else {
-        await apiDownload("/enquiries/export/", "enquiries.csv");
+        downloadCsv(rows);
       }
+      setNotice(
+        viewChanged
+          ? `Exported ${rows.length} of ${items.length} enquiries: only the filtered and sorted list shown on screen.`
+          : `Exported all ${rows.length} enquiries.`
+      );
     } catch {
       setError(`Couldn't export the ${kind.toUpperCase()}. Please try again.`);
     } finally {
@@ -174,16 +232,16 @@ export default function EnquiriesPage() {
           <button
             className={styles.btn}
             onClick={() => handleExport("csv")}
-            disabled={Boolean(exporting)}
+            disabled={Boolean(exporting) || tools.filtered.length === 0}
           >
-            {exporting === "csv" ? "Exporting..." : "Export CSV"}
+            {exporting === "csv" ? "Exporting..." : viewChanged ? `Export CSV (${tools.filtered.length})` : "Export CSV"}
           </button>
           <button
             className={styles.btn}
             onClick={() => handleExport("pdf")}
-            disabled={Boolean(exporting)}
+            disabled={Boolean(exporting) || tools.filtered.length === 0}
           >
-            {exporting === "pdf" ? "Exporting..." : "Export PDF"}
+            {exporting === "pdf" ? "Exporting..." : viewChanged ? `Export PDF (${tools.filtered.length})` : "Export PDF"}
           </button>
           <button
             className={`${styles.btn} ${styles.btnPrimary}`}
@@ -194,8 +252,15 @@ export default function EnquiriesPage() {
         </div>
       </div>
 
+      {viewChanged && items.length > 0 && (
+        <p className={styles.notice} role="status">
+          Export CSV and Export PDF will include only the {tools.filtered.length} enquir{tools.filtered.length === 1 ? "y" : "ies"} shown
+          below (your current search, filter and sort order), not all {items.length}.
+        </p>
+      )}
+
       {error && (
-        <p className={`${styles.notice} ${styles.noticeError}`} role="alert">
+        <p className={`${styles.notice} ${styles.noticeError}`} role="alert" ref={errorRef} style={{ scrollMarginTop: 90 }}>
           {error}
         </p>
       )}
@@ -271,10 +336,14 @@ export default function EnquiriesPage() {
         </form>
       )}
 
+      {!loading && items.length > 0 && <ListTools tools={tools} placeholder="Search name, email, phone or message…" />}
+
       {loading ? (
         <p className={styles.empty}>Loading...</p>
       ) : items.length === 0 ? (
         <p className={styles.empty}>No enquiries yet.</p>
+      ) : tools.filtered.length === 0 ? (
+        <p className={styles.empty}>No enquiries match your search or filters.</p>
       ) : (
         <div style={{ minHeight: fit.minHeight || undefined }}>
           <div className={styles.tableWrap} ref={tableRef}>

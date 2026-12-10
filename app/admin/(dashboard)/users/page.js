@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet, apiPost, apiPatch, apiDelete, ApiError } from "../../../../lib/api";
 import styles from "../admin.module.css";
 import ConfirmDialog, { useDeleteConfirm } from "../_components/ConfirmDialog";
+import useScrollToError from "../_components/useScrollToError";
 import Pagination, { usePagination, useFitPageSize } from "../_components/Pagination";
+import ListTools, { useListTools } from "../_components/ListTools";
 
 const emptyForm = {
   name: "",
@@ -15,6 +17,15 @@ const emptyForm = {
 };
 
 const ROLE_LABELS = { admin: "Admin", owner: "Owner" };
+
+// search / sort / filter setup (kept outside the component so it stays stable)
+const SEARCH_KEYS = ["name", "email_id", "phone_number", "roles"];
+const SORTS = [
+  { id: "", label: "Default order" },
+  { id: "az", label: "Name A → Z", key: "name", type: "text", dir: 1 },
+  { id: "za", label: "Name Z → A", key: "name", type: "text", dir: -1 },
+];
+const ROLE_FILTER = { key: "roles", label: "Role", format: (r) => ROLE_LABELS[r] ?? r };
 
 const PHONE_REGEX = /^\+?[0-9]{7,15}$/;
 const PHONE_ERROR =
@@ -46,13 +57,15 @@ export default function UsersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const errorRef = useScrollToError(error);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const tableRef = useRef(null);
-  const fit = useFitPageSize(tableRef, users.length > 0, { watch: showForm });
-  const pager = usePagination(users, fit.size);
+  const tools = useListTools(users, { searchKeys: SEARCH_KEYS, sorts: SORTS, select: ROLE_FILTER });
+  const fit = useFitPageSize(tableRef, tools.filtered.length > 0, { watch: showForm });
+  const pager = usePagination(tools.filtered, fit.size, tools.key);
 
   const load = useCallback(async () => {
     try {
@@ -192,7 +205,7 @@ export default function UsersPage() {
       </div>
 
       {error && (
-        <p className={`${styles.notice} ${styles.noticeError}`} role="alert">
+        <p className={`${styles.notice} ${styles.noticeError}`} role="alert" ref={errorRef} style={{ scrollMarginTop: 90 }}>
           {error}
         </p>
       )}
@@ -295,10 +308,14 @@ export default function UsersPage() {
         </form>
       )}
 
+      {!loading && users.length > 0 && <ListTools tools={tools} placeholder="Search name, email, phone or role…" />}
+
       {loading ? (
         <p className={styles.empty}>Loading...</p>
       ) : users.length === 0 ? (
         <p className={styles.empty}>No users yet.</p>
+      ) : tools.filtered.length === 0 ? (
+        <p className={styles.empty}>No users match your search or filters.</p>
       ) : (
         <div style={{ minHeight: fit.minHeight || undefined }}>
           <div className={styles.tableWrap} ref={tableRef}>

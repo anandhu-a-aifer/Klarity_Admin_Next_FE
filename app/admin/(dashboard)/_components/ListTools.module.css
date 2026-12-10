@@ -1,0 +1,158 @@
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 16px;
+}
+
+.search {
+  position: relative;
+  flex: 1 1 260px;
+  max-width: 420px;
+  display: flex;
+  align-items: center;
+}
+.search input {
+  width: 100%;
+  height: 42px;
+  box-sizing: border-box;
+  padding: 0 38px 0 40px;
+  border: 1px solid #e3e7ee;
+  border-radius: 12px;
+  background: #fff;
+  font: inherit;
+  font-size: 14px;
+  color: #1b2130;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.search input::-webkit-search-cancel-button { display: none; }
+.search input:focus { outline: none; border-color: var(--primary, #0b3d91); box-shadow: 0 0 0 3px rgba(11, 61, 145, 0.12); }
+.searchIcon { position: absolute; left: 13px; color: #9aa3b2; pointer-events: none; }
+.clearBtn {
+  position: absolute;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #eef1f7;
+  color: #6b7280;
+  cursor: pointer;
+}
+.clearBtn:hover { background: #e2e8f3; }
+
+.tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 14px;
+  border: 1px solid #e3e7ee;
+  border-radius: 12px;
+  background: #fff;
+  color: #374151;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.tool:hover { background: #f3f6fb; border-color: #c4ccdb; }
+.toolOn { background: #e8eefb; border-color: #c7d6f4; color: var(--primary, #0b3d91); }
+.badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 99px;
+  background: var(--primary, #0b3d91);
+  color: #fff;
+  font-size: 12px;
+}
+.clearAll {
+  height: 42px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--primary, #0b3d91);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.clearAll:hover { text-decoration: underline; }
+
+.pop { position: relative; }
+.panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 50;
+  min-width: 230px;
+  padding: 8px;
+  border: 1px solid #e3e7ee;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 16px 40px rgba(16, 24, 40, 0.16);
+}
+.right { left: auto; right: 0; }
+
+.menu { margin: 0; padding: 0; list-style: none; }
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: #1b2130;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.item:hover { background: #f3f6fb; }
+.itemOn { color: var(--primary, #0b3d91); font-weight: 700; background: #eef3fd; }
+
+.filters { display: flex; flex-direction: column; gap: 14px; width: 270px; padding: 6px; }
+.group { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px; }
+.group legend, .legend { padding: 0; margin-bottom: 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #6b7280; }
+.dates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dates label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #6b7280; }
+.dates input, .group select {
+  height: 38px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid #e3e7ee;
+  border-radius: 10px;
+  background: #fff;
+  font: inherit;
+  font-size: 14px;
+  color: #1b2130;
+}
+.dates input:focus, .group select:focus { outline: none; border-color: var(--primary, #0b3d91); }
+.reset {
+  height: 36px;
+  border: 1px solid #e3e7ee;
+  border-radius: 10px;
+  background: #f8f9fc;
+  color: #374151;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.reset:hover:not(:disabled) { background: #eef1f7; }
+.reset:disabled { opacity: 0.45; cursor: default; }
+
+@media (max-width: 560px) {
+  .search { max-width: none; flex-basis: 100%; }
+}

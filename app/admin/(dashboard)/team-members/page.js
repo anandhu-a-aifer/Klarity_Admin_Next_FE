@@ -6,7 +6,9 @@ import { errorText, listOf } from "../../../../lib/helpers";
 import styles from "../admin.module.css";
 import photo from "./photo.module.css";
 import ConfirmDialog, { useDeleteConfirm } from "../_components/ConfirmDialog";
+import useScrollToError from "../_components/useScrollToError";
 import Pagination, { usePagination, useFitPageSize } from "../_components/Pagination";
+import ListTools, { useListTools } from "../_components/ListTools";
 
 const empty = {
   name: "",
@@ -16,6 +18,15 @@ const empty = {
   email_id: "",
   profile: "",
 };
+
+// search / sort / filter setup (kept outside the component so it stays stable)
+const SEARCH_KEYS = ["name", "designation", "email_id", "phone_number", "short_biography"];
+const SORTS = [
+  { id: "", label: "Default order" },
+  { id: "az", label: "Name A → Z", key: "name", type: "text", dir: 1 },
+  { id: "za", label: "Name Z → A", key: "name", type: "text", dir: -1 },
+];
+const DESIGNATION_FILTER = { key: "designation", label: "Designation" };
 
 const PHONE_REGEX = /^\+?[0-9]{7,15}$/;
 const PHONE_ERROR =
@@ -53,6 +64,7 @@ export default function TeamMembersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const errorRef = useScrollToError(error);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(empty);
@@ -60,8 +72,9 @@ export default function TeamMembersPage() {
   const [fileKey, setFileKey] = useState(0);
   const [saving, setSaving] = useState(false);
   const tableRef = useRef(null);
-  const fit = useFitPageSize(tableRef, items.length > 0, { watch: showForm });
-  const pager = usePagination(items, fit.size);
+  const tools = useListTools(items, { searchKeys: SEARCH_KEYS, sorts: SORTS, select: DESIGNATION_FILTER });
+  const fit = useFitPageSize(tableRef, tools.filtered.length > 0, { watch: showForm });
+  const pager = usePagination(tools.filtered, fit.size, tools.key);
   const savedPhoto = items.find((item) => item.id === editingId)?.image ?? "";
 
   const load = useCallback(async () => {
@@ -192,7 +205,7 @@ export default function TeamMembersPage() {
       </div>
 
       {error && (
-        <p className={`${styles.notice} ${styles.noticeError}`} role="alert">
+        <p className={`${styles.notice} ${styles.noticeError}`} role="alert" ref={errorRef} style={{ scrollMarginTop: 90 }}>
           {error}
         </p>
       )}
@@ -305,10 +318,14 @@ export default function TeamMembersPage() {
         </form>
       )}
 
+      {!loading && items.length > 0 && <ListTools tools={tools} placeholder="Search name, designation, email, phone or bio…" />}
+
       {loading ? (
         <p className={styles.empty}>Loading...</p>
       ) : items.length === 0 ? (
         <p className={styles.empty}>No team members yet.</p>
+      ) : tools.filtered.length === 0 ? (
+        <p className={styles.empty}>No team members match your search or filters.</p>
       ) : (
         <div style={{ minHeight: fit.minHeight || undefined }}>
           <div className={styles.tableWrap} ref={tableRef}>

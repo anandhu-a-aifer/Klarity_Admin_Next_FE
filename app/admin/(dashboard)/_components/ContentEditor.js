@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import RichTextEditor from "./RichTextEditor";
+import useScrollToError from "./useScrollToError";
 import { getContent, saveContent } from "../../../../lib/contentApi";
 import { errorText } from "../../../../lib/helpers";
 import styles from "./blog-editor.module.css";
@@ -25,6 +26,7 @@ export default function ContentEditor({ isBlog }) {
   const [added, setAdded] = useState([]); // [{ key, url, file }] new, not uploaded yet
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const errorRef = useScrollToError(error);
 
   useEffect(() => {
     if (!id) return;
@@ -66,6 +68,7 @@ export default function ContentEditor({ isBlog }) {
     setError("");
     if (!title.trim()) return setError("Title is required.");
     if (!html) return setError("Write something in the body first.");
+    if (saved.length + added.length === 0) return setError("Add at least one carousel image.");
 
     // Same field names your old modal sent, so the serializer needs no changes.
     const body = new FormData();
@@ -97,7 +100,11 @@ export default function ContentEditor({ isBlog }) {
         </button>
       </div>
 
-      {error && <div className={styles.error} role="alert">{error}</div>}
+      {error && (
+        <div className={styles.error} role="alert" ref={errorRef} style={{ scrollMarginTop: 90 }}>
+          {error}
+        </div>
+      )}
 
       <section className={styles.card}>
         <label className={styles.label}>Title</label>

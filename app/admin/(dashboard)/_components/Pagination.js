@@ -7,7 +7,7 @@ import styles from "./Pagination.module.css";
 /* ------------------------------------------------------------------ */
 /* usePagination: slices a list into pages                              */
 /* ------------------------------------------------------------------ */
-export function usePagination(items, perPage) {
+export function usePagination(items, perPage, resetKey) {
   const [page, setPage] = useState(1);
   const total = items.length;
   const totalPages = Math.max(1, Math.ceil(total / perPage));
@@ -17,6 +17,11 @@ export function usePagination(items, perPage) {
   useEffect(() => {
     if (page !== current) setPage(current);
   }, [page, current]);
+
+  // a new search / sort / filter starts again from page 1
+  useEffect(() => {
+    setPage(1);
+  }, [resetKey]);
 
   return {
     page: current,

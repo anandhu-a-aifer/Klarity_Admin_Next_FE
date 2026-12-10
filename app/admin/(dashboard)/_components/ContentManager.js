@@ -11,7 +11,9 @@ import styles from "../admin.module.css";
 import modal from "./ContentManager.module.css";
 import ConfirmDialog, { useDeleteConfirm } from "./ConfirmDialog";
 import gallery from "./CardGallery.module.css";
+import useScrollToError from "./useScrollToError";
 import Pagination, { usePagination, useFitPageSize } from "./Pagination";
+import ListTools, { useListTools } from "./ListTools";
 
 // the picture fills whatever height the card gets
 const fillBox = { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" };
@@ -61,6 +63,15 @@ function CardImage({ imgs, href, label }) {
   );
 }
 
+// search / sort / filter setup (kept outside the component so it stays stable)
+const SEARCH_KEYS = ["title"];
+const SORTS = [
+  { id: "new", label: "Newest first", key: "created_at", type: "date", dir: -1 },
+  { id: "old", label: "Oldest first", key: "created_at", type: "date", dir: 1 },
+  { id: "az", label: "Title A → Z", key: "title", type: "text", dir: 1 },
+  { id: "za", label: "Title Z → A", key: "title", type: "text", dir: -1 },
+];
+
 const imagesOf = (item) => (Array.isArray(item?.image) ? item.image : []);
 
 // useSearchParams needs a Suspense boundary for the production build
@@ -83,8 +94,9 @@ function ContentList({ isBlog, title, noun }) {
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
   const gridRef = useRef(null);
-  const fit = useFitPageSize(gridRef, items.length > 0, { fallback: 6 });
-  const pager = usePagination(items, fit.size);
+  const tools = useListTools(items, { searchKeys: SEARCH_KEYS, sorts: SORTS, defaultSort: "new", dateKey: "created_at" });
+  const fit = useFitPageSize(gridRef, tools.filtered.length > 0, { fallback: 6 });
+  const pager = usePagination(tools.filtered, fit.size, tools.key);
 
   const load = useCallback(async () => {
     try {
@@ -127,6 +139,7 @@ function ContentList({ isBlog, title, noun }) {
   });
 
   const error = actionError || loadError;
+  const errorRef = useScrollToError(error);
 
   return (
     <>
@@ -138,16 +151,20 @@ function ContentList({ isBlog, title, noun }) {
       </div>
 
       {error && (
-        <p className={`${styles.notice} ${styles.noticeError}`} role="alert">
+        <p className={`${styles.notice} ${styles.noticeError}`} role="alert" ref={errorRef} style={{ scrollMarginTop: 90 }}>
           {error}
         </p>
       )}
       {notice && <p className={styles.notice}>{notice}</p>}
 
+      {!loading && items.length > 0 && <ListTools tools={tools} placeholder={`Search ${title.toLowerCase()} by title…`} />}
+
       {loading ? (
         <p className={styles.empty}>Loading...</p>
       ) : items.length === 0 ? (
         !loadError && <p className={styles.empty}>Nothing here yet.</p>
+      ) : tools.filtered.length === 0 ? (
+        <p className={styles.empty}>No {title.toLowerCase()} match your search or filters.</p>
       ) : (
         <div className={styles.contentGrid} ref={gridRef} style={
             fit.minHeight
