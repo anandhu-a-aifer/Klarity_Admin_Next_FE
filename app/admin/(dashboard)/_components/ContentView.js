@@ -108,7 +108,11 @@ export default function ContentView({ isBlog }) {
         )}
 
         <h1 className={styles.articleTitle}>{item.title}</h1>
-        {item.created_at && <p className={styles.muted}>Created {formatDateTime(item.created_at)}</p>}
+              {item.created_at && (
+        <p className={styles.muted} style={{ margin: "0 0 28px" }}>
+          Published on {formatDateTime(item.created_at)}
+        </p>
+      )}
         <div className={styles.prose} dangerouslySetInnerHTML={{ __html: safeHtml }} />
       </article>
     </div>

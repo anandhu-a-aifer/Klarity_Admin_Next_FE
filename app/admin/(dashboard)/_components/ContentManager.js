@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileText } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { apiGet, apiDelete } from "../../../../lib/api";
 import { errorText, listOf } from "../../../../lib/helpers";
@@ -18,8 +18,18 @@ import ListTools, { useListTools } from "./ListTools";
 // the picture fills whatever height the card gets
 const fillBox = { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" };
 
+// Soft gradients for posts without a carousel image (picked by the post id, so each card keeps its own)
+const PLACEHOLDERS = [
+  "linear-gradient(135deg, #0b3d91 0%, #3b82c4 100%)",
+  "linear-gradient(135deg, #6a1b9a 0%, #d81b60 100%)",
+  "linear-gradient(135deg, #00796b 0%, #4db6ac 100%)",
+  "linear-gradient(135deg, #e65100 0%, #ffb74d 100%)",
+  "linear-gradient(135deg, #283593 0%, #7986cb 100%)",
+  "linear-gradient(135deg, #1b5e20 0%, #81c784 100%)",
+];
+
 // Card picture: shows the first image, with arrows and dots when the post has several
-function CardImage({ imgs, href, label }) {
+function CardImage({ imgs, href, label, seed = 0 }) {
   const [i, setI] = useState(0);
   const n = imgs.length;
   const at = Math.min(i, Math.max(n - 1, 0));
@@ -41,7 +51,9 @@ function CardImage({ imgs, href, label }) {
           // eslint-disable-next-line @next/next/no-img-element
           <img className={styles.thumb} style={fillBox} src={imgs[at]} alt="" />
         ) : (
-          <div className={styles.thumb} style={fillBox} />
+          <div className={gallery.placeholder} style={{ ...fillBox, background: PLACEHOLDERS[Math.abs(Number(seed) || 0) % PLACEHOLDERS.length] }}>
+            <FileText size={46} strokeWidth={1.5} />
+          </div>
         )}
       </Link>
       {n > 1 && (
@@ -176,7 +188,7 @@ function ContentList({ isBlog, title, noun }) {
             const imgs = imagesOf(item);
             return (
               <article key={item.id} className={styles.contentCard} style={{ display: "flex", flexDirection: "column", minHeight: 0 }}>
-                <CardImage imgs={imgs} href={`${pathname}/${item.id}`} label={`View ${item.title}`} />
+                <CardImage imgs={imgs} href={`${pathname}/${item.id}`} label={`View ${item.title}`} seed={item.id} />
                 <div className={styles.cardBody} style={{ flex: "0 0 auto" }}>
                   <h3>{item.title}</h3>
                   <span className={styles.muted}>{formatDateTime(item.created_at)}</span>
