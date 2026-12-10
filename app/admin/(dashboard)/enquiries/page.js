@@ -63,7 +63,7 @@ function downloadCsv(rows) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "enquiries.csv";
+  a.download = "Enquiries.csv";
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -208,7 +208,7 @@ export default function EnquiriesPage() {
     try {
       const rows = tools.filtered; // exactly what the table shows: search, filters and sort
       if (kind === "pdf") {
-        await apiDownloadPost("/enquiries/export-pdf/", { ids: rows.map((r) => r.id) }, "enquiries.pdf");
+        await apiDownloadPost("/enquiries/export-pdf/", { ids: rows.map((r) => r.id) }, "Enquiries.pdf");
       } else {
         downloadCsv(rows);
       }
