@@ -39,6 +39,7 @@ import {
   AlignJustify, Quote, Minus, Link as LinkIcon, ImagePlus, Video, Music,
   Table as TableIcon, Smile, RemoveFormatting, Maximize2, Minimize2, Trash2, ArrowUp,
   ArrowDown, Highlighter, Merge, Split, Plus, X, PanelLeft, PanelRight, Move, Pencil,
+  Dices, PaintBucket, Palette, Type,
 } from "lucide-react";
 import { uploadInlineImage, uploadInlineAudio } from "../../../../lib/contentApi";
 import styles from "./blog-editor.module.css";
@@ -75,6 +76,45 @@ const SHAPES = [
   { label: "3:2", value: 1.5 },
   { label: "16:9", value: 1.778 },
 ];
+
+/* colour helpers: random colours and a readable text colour for any page colour */
+const rnd = (a, b) => a + Math.random() * (b - a);
+function hslToHex(h, s, l) {
+  s /= 100;
+  l /= 100;
+  const k = (n) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return "#" + [f(0), f(8), f(4)].map((x) => Math.round(x * 255).toString(16).padStart(2, "0")).join("");
+}
+// kind: "text" (strong, readable), "highlight" (light marker), "page" (soft background)
+const randomColor = (kind) =>
+  kind === "text" ? hslToHex(rnd(0, 360), rnd(55, 85), rnd(28, 42))
+  : kind === "highlight" ? hslToHex(rnd(0, 360), rnd(70, 95), rnd(78, 88))
+  : hslToHex(rnd(0, 360), rnd(40, 75), rnd(90, 96));
+const isDark = (hex) => {
+  const n = parseInt(hex.slice(1), 16);
+  return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 < 0.55;
+};
+const PAGE_COLORS = [
+  "#ffffff", "#fff8e1", "#fdecea", "#fce4ec", "#f3e5f5", "#e8eaf6", "#e3f2fd",
+  "#e0f7fa", "#e8f5e9", "#f1f8e9", "#fffde7", "#efebe9", "#eceff1", "#1f2937", "#0b3d91", "#14532d",
+];
+const PAGE_RE = /^\s*<div data-page-bg="(#[0-9a-fA-F]{6})"><\/div>/;
+const splitPage = (html) => {
+  const m = String(html || "").match(PAGE_RE);
+  return m ? { bg: m[1], html: html.replace(PAGE_RE, "") } : { bg: "", html: html || "" };
+};
+const joinPage = (html, bg) => (html && bg ? `<div data-page-bg="${bg}"></div>${html}` : html);
+const pageVars = (bg) =>
+  bg
+    ? {
+        "--page-bg": bg,
+        "--page-ink": isDark(bg) ? "#f3f4f6" : "#1f2430",
+        "--page-head": isDark(bg) ? "#ffffff" : "#111827",
+        "--page-link": isDark(bg) ? "#9cc2ff" : "#0b3d91",
+      }
+    : undefined;
 
 // Every block that can be resized, aligned and dragged
 const MEDIA_NAMES = ["image", "youtube", "audio"];
@@ -405,6 +445,27 @@ function selectLastMedia(editor) {
   }
 }
 
+// Make the selected picture / video sit on one side so something else can go next to it
+function prepareBeside(editor, name) {
+  const key = widthKey(name);
+  const a = editor.getAttributes(name);
+  const align = a.align === "float-right" ? "float-right" : "float-left";
+  const pct = Math.min(parseInt(a[key], 10) || 100, 45);
+  editor.chain().focus().updateAttributes(name, { align, [key]: `${pct}%` }).run();
+}
+
+function addTextBeside(editor, name) {
+  prepareBeside(editor, name);
+  const { state } = editor;
+  const after = state.selection.to;
+  const next = state.doc.nodeAt(after);
+  if (next && next.type.name === "paragraph" && next.content.size === 0) {
+    editor.chain().focus().setTextSelection(after + 1).run();
+  } else {
+    editor.chain().insertContentAt(after, { type: "paragraph" }).focus().setTextSelection(after + 1).run();
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* moving media: arrows and free drag-and-drop                         */
 /* ------------------------------------------------------------------ */
@@ -523,7 +584,7 @@ function Group({ title, children }) {
   );
 }
 
-function SwatchRow({ colors, current, onPick, onReset, resetTitle }) {
+function SwatchRow({ colors, current, onPick, onReset, resetTitle, onRandom }) {
   return (
     <div className={styles.swatchRow}>
       {colors.map((col) => (
@@ -543,6 +604,19 @@ function SwatchRow({ colors, current, onPick, onReset, resetTitle }) {
         <Plus size={12} />
         <input type="color" value={current || "#000000"} onChange={(e) => onPick(e.target.value)} />
       </label>
+      {onRandom && (
+        <button
+          type="button"
+          className={styles.swReset}
+          title="Pick a random colour"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            onRandom();
+          }}
+        >
+          <Dices size={12} />
+        </button>
+      )}
       <button
         type="button"
         className={styles.swReset}
@@ -558,7 +632,7 @@ function SwatchRow({ colors, current, onPick, onReset, resetTitle }) {
   );
 }
 
-function DropMenu({ trigger, title, width, children }) {
+function DropMenu({ trigger, title, width, children, small }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
 
@@ -576,7 +650,7 @@ function DropMenu({ trigger, title, width, children }) {
       <button
         type="button"
         title={title}
-        className={cx(styles.ib, styles.ibBig, open && styles.ibOn)}
+        className={cx(styles.ib, !small && styles.ibBig, open && styles.ibOn)}
         onMouseDown={(e) => {
           e.preventDefault();
           setOpen((o) => !o);
@@ -763,7 +837,7 @@ function askVideo(editor, ask, current) {
 /* ------------------------------------------------------------------ */
 /* contextual tab for the selected image / video / audio               */
 /* ------------------------------------------------------------------ */
-function MediaTab({ editor, name, ask }) {
+function MediaTab({ editor, name, ask, onPickBeside }) {
   const kind = kindOf(name);
   const key = widthKey(name);
   const s = useEditorState({
@@ -833,6 +907,23 @@ function MediaTab({ editor, name, ask }) {
         </Group>
       )}
 
+      {canWrap && (
+        <Group title="Add beside it">
+          <IB icon={Type} label="Text" title="Put a text box next to this, ready to type" onClick={() => addTextBeside(editor, name)} />
+          {kind === "image" && (
+            <IB
+              icon={ImagePlus}
+              label="Image"
+              title="Choose another picture to sit side by side with this one"
+              onClick={() => {
+                prepareBeside(editor, name);
+                onPickBeside();
+              }}
+            />
+          )}
+        </Group>
+      )}
+
       <Group title="Position (or just drag it)">
         <IB icon={ArrowUp} label="Up" onClick={() => moveMedia(editor, -1)} />
         <IB icon={ArrowDown} label="Down" onClick={() => moveMedia(editor, 1)} />
@@ -868,7 +959,7 @@ function MediaTab({ editor, name, ask }) {
 /* ------------------------------------------------------------------ */
 /* ribbon                                                              */
 /* ------------------------------------------------------------------ */
-function Ribbon({ editor, ask, onPickImage, onPickAudio, fullscreen, onToggleFullscreen }) {
+function Ribbon({ editor, ask, onPickImage, onPickBeside, onPickAudio, fullscreen, onToggleFullscreen, pageBg, onPageBg }) {
   const [tab, setTab] = useState("home");
 
   const s = useEditorState({
@@ -1033,6 +1124,7 @@ function Ribbon({ editor, ask, onPickImage, onPickAudio, fullscreen, onToggleFul
                 onPick={(col) => c().setColor(col).run()}
                 onReset={() => c().unsetColor().run()}
                 resetTitle="Remove text colour"
+                onRandom={() => c().setColor(randomColor("text")).run()}
               />
             </Group>
 
@@ -1043,6 +1135,18 @@ function Ribbon({ editor, ask, onPickImage, onPickAudio, fullscreen, onToggleFul
                 onPick={(col) => c().setHighlight({ color: col }).run()}
                 onReset={() => c().unsetHighlight().run()}
                 resetTitle="Remove highlight"
+                onRandom={() => c().setHighlight({ color: randomColor("highlight") }).run()}
+              />
+            </Group>
+
+            <Group title="Page colour (whole post)">
+              <SwatchRow
+                colors={PAGE_COLORS}
+                current={pageBg}
+                onPick={onPageBg}
+                onReset={() => onPageBg("")}
+                resetTitle="Back to white"
+                onRandom={() => onPageBg(randomColor("page"))}
               />
             </Group>
 
@@ -1192,7 +1296,7 @@ function Ribbon({ editor, ask, onPickImage, onPickAudio, fullscreen, onToggleFul
         )}
 
         {s.selectedMedia && tab === kindOf(s.selectedMedia) && (
-          <MediaTab editor={editor} name={s.selectedMedia} ask={ask} />
+          <MediaTab editor={editor} name={s.selectedMedia} ask={ask} onPickBeside={onPickBeside} />
         )}
       </div>
     </div>
@@ -1236,6 +1340,33 @@ function TextBubble({ editor, ask }) {
         <IB label="H3" title="Heading 3" active={s.h3} onClick={() => c().toggleHeading({ level: 3 }).run()} />
         <IB icon={Quote} title="Quote" active={s.quote} onClick={() => c().toggleBlockquote().run()} />
         <span className={styles.bubbleSep} />
+        <DropMenu
+          small
+          title="Text colour and highlight"
+          trigger={<Palette size={17} />}
+          width={270}
+        >
+          {() => (
+            <>
+              <div className={styles.gridLabel} style={{ marginTop: 0, textAlign: "left" }}>Text colour</div>
+              <SwatchRow
+                colors={TEXT_COLORS}
+                onPick={(col) => c().setColor(col).run()}
+                onReset={() => c().unsetColor().run()}
+                resetTitle="Remove text colour"
+                onRandom={() => c().setColor(randomColor("text")).run()}
+              />
+              <div className={styles.gridLabel} style={{ textAlign: "left" }}>Highlight</div>
+              <SwatchRow
+                colors={HIGHLIGHTS}
+                onPick={(col) => c().setHighlight({ color: col }).run()}
+                onReset={() => c().unsetHighlight().run()}
+                resetTitle="Remove highlight"
+                onRandom={() => c().setHighlight({ color: randomColor("highlight") }).run()}
+              />
+            </>
+          )}
+        </DropMenu>
         <IB icon={Highlighter} title="Highlight" active={s.highlight} onClick={() => c().toggleHighlight({ color: "#fff59d" }).run()} />
         <IB icon={LinkIcon} title="Link" active={s.link} onClick={() => askLink(editor, ask)} />
       </div>
@@ -1322,6 +1453,10 @@ export default function RichTextEditor({ value, onChange, onError }) {
   const [fullscreen, setFullscreen] = useState(false);
   const [dialog, setDialog] = useState(null);
   const [status, setStatus] = useState("");
+  const initial = useRef(splitPage(value));
+  const besideRef = useRef(false);
+  const bgRef = useRef(initial.current.bg);
+  const [pageBg, setPageBg] = useState(initial.current.bg);
 
   useEffect(() => {
     if (!fullscreen) return;
@@ -1335,12 +1470,26 @@ export default function RichTextEditor({ value, onChange, onError }) {
     };
   }, [fullscreen]);
 
-  const insertImageFile = async (file) => {
+  const insertImageFile = async (file, beside = false) => {
     setStatus("Uploading image…");
     try {
       const url = await uploadInlineImage(file);
+      const ed = editorRef.current;
+      const sel = ed?.state.selection;
+      if (beside && sel instanceof NodeSelection && MEDIA_NAMES.includes(sel.node.type.name)) {
+        // goes right after the picture it is meant to sit next to, on the opposite side
+        const side = sel.node.attrs.align === "float-right" ? "float-left" : "float-right";
+        const at = sel.to;
+        // both pictures get the same width so they fill the row together
+        ed.chain()
+          .updateAttributes(sel.node.type.name, { [widthKey(sel.node.type.name)]: "47%" })
+          .insertContentAt(at, { type: "image", attrs: { src: url, alt: "", width: "47%", align: side } })
+          .setNodeSelection(at)
+          .run();
+        return;
+      }
       // 60% width by default so a new image is never huge
-      editorRef.current
+      ed
         ?.chain()
         .focus()
         .setImage({ src: url, alt: "", width: "60%", align: "center" })
@@ -1416,7 +1565,7 @@ export default function RichTextEditor({ value, onChange, onError }) {
       CharacterCount,
       Placeholder.configure({ placeholder: "Start writing your post…" }),
     ],
-    content: value || "",
+    content: initial.current.html,
     editorProps: {
       attributes: { class: styles.prose },
       handlePaste(_view, event) {
@@ -1451,9 +1600,15 @@ export default function RichTextEditor({ value, onChange, onError }) {
         },
       },
     },
-    onUpdate: ({ editor }) => onChange(editor.isEmpty ? "" : editor.getHTML()),
+    onUpdate: ({ editor }) => onChange(editor.isEmpty ? "" : joinPage(editor.getHTML(), bgRef.current)),
   });
   editorRef.current = editor;
+
+  const changePageBg = (col) => {
+    bgRef.current = col;
+    setPageBg(col);
+    if (editor) onChange(editor.isEmpty ? "" : joinPage(editor.getHTML(), col));
+  };
 
   if (!editor) return <div className={styles.editorLoading}>Loading editor…</div>;
 
@@ -1463,7 +1618,16 @@ export default function RichTextEditor({ value, onChange, onError }) {
         <Ribbon
           editor={editor}
           ask={setDialog}
-          onPickImage={() => imageFileRef.current?.click()}
+          onPickImage={() => {
+            besideRef.current = false;
+            imageFileRef.current?.click();
+          }}
+          onPickBeside={() => {
+            besideRef.current = true;
+            imageFileRef.current?.click();
+          }}
+          pageBg={pageBg}
+          onPageBg={changePageBg}
           onPickAudio={() => audioFileRef.current?.click()}
           fullscreen={fullscreen}
           onToggleFullscreen={() => setFullscreen((f) => !f)}
@@ -1477,7 +1641,9 @@ export default function RichTextEditor({ value, onChange, onError }) {
         hidden
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) insertImageFile(f);
+          const beside = besideRef.current;
+          besideRef.current = false;
+          if (f) insertImageFile(f, beside);
           e.target.value = "";
         }}
       />
@@ -1496,7 +1662,7 @@ export default function RichTextEditor({ value, onChange, onError }) {
       <TextBubble editor={editor} ask={setDialog} />
       <MediaBubble editor={editor} />
 
-      <EditorContent editor={editor} className={styles.editorArea} />
+      <EditorContent editor={editor} className={styles.editorArea} style={pageVars(pageBg)} />
       <Counter editor={editor} status={status} />
 
       <InputDialog config={dialog} onClose={() => setDialog(null)} />

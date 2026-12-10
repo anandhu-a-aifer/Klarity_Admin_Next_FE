@@ -1,25 +1,67 @@
-
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { apiGet, apiDelete } from "../../../../lib/api";
 import { errorText, listOf } from "../../../../lib/helpers";
+import { formatDateTime } from "../../../../lib/formatDate";
 import styles from "../admin.module.css";
 import modal from "./ContentManager.module.css";
 import ConfirmDialog, { useDeleteConfirm } from "./ConfirmDialog";
+import gallery from "./CardGallery.module.css";
+import Pagination, { usePagination, useFitPageSize } from "./Pagination";
+
+// the picture fills whatever height the card gets
+const fillBox = { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" };
+
+// Card picture: shows the first image, with arrows and dots when the post has several
+function CardImage({ imgs, href, label }) {
+  const [i, setI] = useState(0);
+  const n = imgs.length;
+  const at = Math.min(i, Math.max(n - 1, 0));
+  const go = (d) => (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setI((v) => (Math.min(v, n - 1) + d + n) % n);
+  };
+
+  return (
+    <div className={gallery.wrap}>
+      <Link
+        href={href}
+        className={modal.thumbButton}
+        style={{ position: "absolute", inset: 0, display: "block" }}
+        aria-label={label}
+      >
+        {n ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className={styles.thumb} style={fillBox} src={imgs[at]} alt="" />
+        ) : (
+          <div className={styles.thumb} style={fillBox} />
+        )}
+      </Link>
+      {n > 1 && (
+        <>
+          <button type="button" className={`${gallery.nav} ${gallery.prev}`} onClick={go(-1)} aria-label="Previous image">
+            <ChevronLeft size={20} />
+          </button>
+          <button type="button" className={`${gallery.nav} ${gallery.next}`} onClick={go(1)} aria-label="Next image">
+            <ChevronRight size={20} />
+          </button>
+          <div className={gallery.dots} aria-hidden="true">
+            {imgs.map((_, d) => (
+              <span key={d} className={`${gallery.dot} ${d === at ? gallery.dotOn : ""}`} />
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
 const imagesOf = (item) => (Array.isArray(item?.image) ? item.image : []);
-
-// Descriptions are HTML now; cards need a plain-text snippet.
-function plainText(html) {
-  if (typeof DOMParser === "undefined")
-    return (html || "").replace(/<[^>]*>/g, " ");
-
-  const text = new DOMParser().parseFromString(html || "", "text/html").body.textContent;
-  return text.replace(/\s+/g, " ").trim();
-}
 
 // useSearchParams needs a Suspense boundary for the production build
 export default function ContentManager(props) {
@@ -33,16 +75,16 @@ export default function ContentManager(props) {
 function ContentList({ isBlog, title, noun }) {
   const flag = isBlog ? 1 : 0;
   const router = useRouter();
-  const pathname = usePathname();
+  const pathname = usePathname(); // /admin/blogs or /admin/case-studies
 
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
-
-  // Maintain a separate image index for every card
-  const [imageIndexes, setImageIndexes] = useState({});
+  const gridRef = useRef(null);
+  const fit = useFitPageSize(gridRef, items.length > 0, { fallback: 6 });
+  const pager = usePagination(items, fit.size);
 
   const load = useCallback(async () => {
     try {
@@ -61,23 +103,20 @@ function ContentList({ isBlog, title, noun }) {
 
   useEffect(() => {
     if (!notice) return;
-
     const timer = setTimeout(() => setNotice(""), 3000);
     return () => clearTimeout(timer);
   }, [notice]);
 
   // Old links such as /admin/blogs?view=12 now go to the full view page
   const viewId = useSearchParams().get("view");
-
   useEffect(() => {
     if (viewId) router.replace(`${pathname}/${viewId}`);
   }, [viewId, pathname, router]);
 
-  // Delete only runs after confirmation
+  // Delete only runs after the person confirms in the dialog below
   const del = useDeleteConfirm(async (item) => {
     setActionError("");
     setNotice("");
-
     try {
       await apiDelete(`/content/${item.id}/`);
       setNotice(`${noun} deleted.`);
@@ -93,11 +132,7 @@ function ContentList({ isBlog, title, noun }) {
     <>
       <div className={styles.toolbar}>
         <h1>{title}</h1>
-
-        <Link
-          href={`${pathname}/new`}
-          className={`${styles.btn} ${styles.btnPrimary}`}
-        >
+        <Link href={`${pathname}/new`} className={`${styles.btn} ${styles.btnPrimary}`}>
           {`Add ${noun.toLowerCase()}`}
         </Link>
       </div>
@@ -107,7 +142,6 @@ function ContentList({ isBlog, title, noun }) {
           {error}
         </p>
       )}
-
       {notice && <p className={styles.notice}>{notice}</p>}
 
       {loading ? (
@@ -115,99 +149,27 @@ function ContentList({ isBlog, title, noun }) {
       ) : items.length === 0 ? (
         !loadError && <p className={styles.empty}>Nothing here yet.</p>
       ) : (
-        <div className={styles.contentGrid}>
-          {items.map((item) => {
+        <div className={styles.contentGrid} ref={gridRef} style={
+            fit.minHeight
+              ? { height: fit.minHeight, gridTemplateRows: `repeat(${fit.rows}, minmax(0, 1fr))`, alignContent: "start" }
+              : undefined
+          }
+        >
+          {pager.pageItems.map((item) => {
             const imgs = imagesOf(item);
-            const currentIndex = imageIndexes[item.id] || 0;
-
-            const changeImage = (direction) => {
-              setImageIndexes((prev) => ({
-                ...prev,
-                [item.id]:
-                  (currentIndex + direction + imgs.length) % imgs.length,
-              }));
-            };
-
             return (
-              <article key={item.id} className={styles.contentCard}>
-
-                {/* Image Carousel */}
-                <div className={modal.carousel}>
-                  <Link
-                    href={`${pathname}/${item.id}`}
-                    className={modal.thumbButton}
-                    aria-label={`View ${item.title}`}
-                  >
-                    {imgs[currentIndex] ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        className={styles.thumb}
-                        src={imgs[currentIndex]}
-                        alt=""
-                      />
-                    ) : (
-                      <div className={styles.thumb} />
-                    )}
-                  </Link>
-
-                  {/* Navigation arrows */}
-                  {imgs.length > 1 && (
-                    <>
-                      <button
-                        type="button"
-                        className={`${modal.arrow} ${modal.left}`}
-                        onClick={() => changeImage(-1)}
-                        aria-label="Previous image"
-                      >
-                        &#10094;
-                      </button>
-
-                      <button
-                        type="button"
-                        className={`${modal.arrow} ${modal.right}`}
-                        onClick={() => changeImage(1)}
-                        aria-label="Next image"
-                      >
-                        &#10095;
-                      </button>
-
-                      {/* Image counter
-                      <span className={modal.counter}>
-                        {currentIndex + 1} / {imgs.length}
-                      </span> */}
-                    </>
-                  )}
-                </div>
-
-                {/* Card Content */}
-                <div className={styles.cardBody}>
-                  <h3>
-                    <b>{item.title}</b>
-                  </h3>
-
-                  {/* <p className={styles.clamp}>
-                    {plainText(item.description)}
-                  </p> */}
-
-                  {/* <span className={styles.muted}>
-                    {imgs.length} image{imgs.length === 1 ? "" : "s"}
-                  </span> */}
-
+              <article key={item.id} className={styles.contentCard} style={{ display: "flex", flexDirection: "column", minHeight: 0 }}>
+                <CardImage imgs={imgs} href={`${pathname}/${item.id}`} label={`View ${item.title}`} />
+                <div className={styles.cardBody} style={{ flex: "0 0 auto" }}>
+                  <h3>{item.title}</h3>
+                  <span className={styles.muted}>{formatDateTime(item.created_at)}</span>
                   <div className={styles.actions}>
-                    <Link
-                      href={`${pathname}/${item.id}`}
-                      className={styles.btn}
-                    >
+                    <Link href={`${pathname}/${item.id}`} className={styles.btn}>
                       View
                     </Link>
-
-                    <Link
-                      href={`${pathname}/${item.id}/edit`}
-                      className={styles.btn}
-                    >
+                    <Link href={`${pathname}/${item.id}/edit`} className={styles.btn}>
                       Edit
                     </Link>
-
                     <button
                       className={`${styles.btn} ${styles.btnDanger}`}
                       onClick={() => del.ask(item)}
@@ -221,8 +183,8 @@ function ContentList({ isBlog, title, noun }) {
           })}
         </div>
       )}
+      {!loading && <Pagination pager={pager} />}
 
-      {/* Delete Confirmation Dialog */}
       <ConfirmDialog
         open={Boolean(del.target)}
         busy={del.busy}

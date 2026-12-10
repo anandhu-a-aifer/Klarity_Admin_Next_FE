@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet, apiPost, apiPatch, apiDelete, ApiError } from "../../../../lib/api";
 import styles from "../admin.module.css";
 import ConfirmDialog, { useDeleteConfirm } from "../_components/ConfirmDialog";
+import Pagination, { usePagination, useFitPageSize } from "../_components/Pagination";
 
 const emptyForm = {
   name: "",
@@ -49,6 +50,9 @@ export default function UsersPage() {
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const tableRef = useRef(null);
+  const fit = useFitPageSize(tableRef, users.length > 0, { watch: showForm });
+  const pager = usePagination(users, fit.size);
 
   const load = useCallback(async () => {
     try {
@@ -296,7 +300,8 @@ export default function UsersPage() {
       ) : users.length === 0 ? (
         <p className={styles.empty}>No users yet.</p>
       ) : (
-        <div className={styles.tableWrap}>
+        <div style={{ minHeight: fit.minHeight || undefined }}>
+          <div className={styles.tableWrap} ref={tableRef}>
           <table className={styles.table}>
             <thead>
               <tr>
@@ -308,7 +313,7 @@ export default function UsersPage() {
               </tr>
             </thead>
             <tbody>
-              {users.map((u) => {
+              {pager.pageItems.map((u) => {
                 const isSelf = isCurrentUser(u);
                 // Owners edit everyone, including themselves.
                 // Admins edit themselves and other admins.
@@ -359,8 +364,10 @@ export default function UsersPage() {
               })}
             </tbody>
           </table>
+          </div>
         </div>
       )}
+      {!loading && <Pagination pager={pager} />}
 
       <ConfirmDialog
         open={Boolean(del.target)}

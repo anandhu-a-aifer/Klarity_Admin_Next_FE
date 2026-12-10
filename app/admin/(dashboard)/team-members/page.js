@@ -6,6 +6,7 @@ import { errorText, listOf } from "../../../../lib/helpers";
 import styles from "../admin.module.css";
 import photo from "./photo.module.css";
 import ConfirmDialog, { useDeleteConfirm } from "../_components/ConfirmDialog";
+import Pagination, { usePagination, useFitPageSize } from "../_components/Pagination";
 
 const empty = {
   name: "",
@@ -58,6 +59,9 @@ export default function TeamMembersPage() {
   const [file, setFile] = useState(null);
   const [fileKey, setFileKey] = useState(0);
   const [saving, setSaving] = useState(false);
+  const tableRef = useRef(null);
+  const fit = useFitPageSize(tableRef, items.length > 0, { watch: showForm });
+  const pager = usePagination(items, fit.size);
   const savedPhoto = items.find((item) => item.id === editingId)?.image ?? "";
 
   const load = useCallback(async () => {
@@ -306,7 +310,8 @@ export default function TeamMembersPage() {
       ) : items.length === 0 ? (
         <p className={styles.empty}>No team members yet.</p>
       ) : (
-        <div className={styles.tableWrap}>
+        <div style={{ minHeight: fit.minHeight || undefined }}>
+          <div className={styles.tableWrap} ref={tableRef}>
           <table className={styles.table}>
             <thead>
               <tr>
@@ -320,7 +325,7 @@ export default function TeamMembersPage() {
               </tr>
             </thead>
             <tbody>
-              {items.map((item) => (
+              {pager.pageItems.map((item) => (
                 <tr key={item.id}>
                   <td>
                     {item.image ? (
@@ -370,8 +375,10 @@ export default function TeamMembersPage() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
+      {!loading && <Pagination pager={pager} />}
 
       <ConfirmDialog
         open={Boolean(del.target)}

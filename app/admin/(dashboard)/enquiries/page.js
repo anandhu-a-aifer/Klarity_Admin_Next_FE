@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   apiGet,
   apiPost,
@@ -9,9 +9,11 @@ import {
   apiDownload,
 } from "../../../../lib/api";
 import { errorText, listOf } from "../../../../lib/helpers";
+import { formatDateTime } from "../../../../lib/formatDate";
 import styles from "../admin.module.css";
 import ViewEnquiryModal from "./ViewEnquiryModal";
 import ConfirmDialog, { useDeleteConfirm } from "../_components/ConfirmDialog";
+import Pagination, { usePagination, useFitPageSize } from "../_components/Pagination";
 
 const empty = {
   name: "",
@@ -40,6 +42,9 @@ export default function EnquiriesPage() {
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(""); // "" | "csv" | "pdf"
   const [viewing, setViewing] = useState(null);
+  const tableRef = useRef(null);
+  const fit = useFitPageSize(tableRef, items.length > 0, { watch: showForm });
+  const pager = usePagination(items, fit.size);
 
   const load = useCallback(async () => {
     try {
@@ -271,7 +276,8 @@ export default function EnquiriesPage() {
       ) : items.length === 0 ? (
         <p className={styles.empty}>No enquiries yet.</p>
       ) : (
-        <div className={styles.tableWrap}>
+        <div style={{ minHeight: fit.minHeight || undefined }}>
+          <div className={styles.tableWrap} ref={tableRef}>
           <table className={styles.table}>
             <thead>
               <tr>
@@ -280,11 +286,12 @@ export default function EnquiriesPage() {
                 <th>Phone</th>
                 <th>Profile</th>
                 <th>Message</th>
+                <th>Created</th>
                 <th />
               </tr>
             </thead>
             <tbody>
-              {items.map((item) => (
+              {pager.pageItems.map((item) => (
                 <tr key={item.id}>
                   <td>{item.name}</td>
                   <td>{item.email_id}</td>
@@ -307,6 +314,7 @@ export default function EnquiriesPage() {
                   <td className={styles.cellClamp} title={item.message}>
                     {item.message}
                   </td>
+                  <td>{formatDateTime(item.created_at)}</td>
                   <td>
                     <div className={styles.actions}>
                       <button
@@ -335,8 +343,10 @@ export default function EnquiriesPage() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
+      {!loading && <Pagination pager={pager} />}
 
       {viewing && (
         <ViewEnquiryModal

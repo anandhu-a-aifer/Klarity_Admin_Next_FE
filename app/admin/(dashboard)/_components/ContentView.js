@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import DOMPurify from "isomorphic-dompurify";
 import { getContent } from "../../../../lib/contentApi";
+import { formatDateTime } from "../../../../lib/formatDate";
 import styles from "./blog-editor.module.css";
 
 // Only YouTube embeds may stay as iframes in the rendered post.
@@ -20,6 +21,13 @@ if (typeof window !== "undefined") {
     if (node.tagName === "INPUT") node.setAttribute("disabled", "");
   });
 }
+
+// The editor stores the page colour as a tiny marker at the very start of the post.
+const PAGE_RE = /^\s*<div data-page-bg="(#[0-9a-fA-F]{6})"><\/div>/;
+const isDark = (hex) => {
+  const n = parseInt(hex.slice(1), 16);
+  return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 < 0.55;
+};
 
 // Used for /[id] (read-only view) of both blogs and case studies.
 export default function ContentView({ isBlog }) {
@@ -40,9 +48,19 @@ export default function ContentView({ isBlog }) {
     return Array.isArray(item.image) ? item.image : JSON.parse(item.image || "[]");
   }, [item]);
 
+  const pageBg = useMemo(() => (item?.description || "").match(PAGE_RE)?.[1] || "", [item]);
+  const pageVars = pageBg
+    ? {
+        "--page-bg": pageBg,
+        "--page-ink": isDark(pageBg) ? "#f3f4f6" : "#1f2430",
+        "--page-head": isDark(pageBg) ? "#ffffff" : "#111827",
+        "--page-link": isDark(pageBg) ? "#9cc2ff" : "#0b3d91",
+      }
+    : undefined;
+
   const safeHtml = useMemo(
     () =>
-      DOMPurify.sanitize(item?.description || "", {
+      DOMPurify.sanitize((item?.description || "").replace(PAGE_RE, ""), {
         ADD_TAGS: ["iframe", "audio"],
         ADD_ATTR: [
           "target", "allowfullscreen", "data-youtube-video", "controls", "preload",
@@ -65,7 +83,7 @@ export default function ContentView({ isBlog }) {
         <Link href={`${listPath}/${id}/edit`} className={styles.primary}>Edit</Link>
       </div>
 
-      <article className={styles.article}>
+      <article className={`${styles.article} ${pageBg ? styles.articleTinted : ""}`} style={pageVars}>
         {images.length > 0 && (
           <div className={styles.carousel}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -90,6 +108,7 @@ export default function ContentView({ isBlog }) {
         )}
 
         <h1 className={styles.articleTitle}>{item.title}</h1>
+        {item.created_at && <p className={styles.muted}>Created {formatDateTime(item.created_at)}</p>}
         <div className={styles.prose} dangerouslySetInnerHTML={{ __html: safeHtml }} />
       </article>
     </div>
