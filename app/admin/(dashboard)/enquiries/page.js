@@ -16,6 +16,7 @@ import ConfirmDialog, { useDeleteConfirm } from "../_components/ConfirmDialog";
 import useScrollToError from "../_components/useScrollToError";
 import Pagination, { usePagination, useFitPageSize } from "../_components/Pagination";
 import ListTools, { useListTools } from "../_components/ListTools";
+import ExportMenu from "../_components/ExportMenu";
 
 const empty = {
   name: "",
@@ -63,7 +64,7 @@ function downloadCsv(rows) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "Enquiries.csv";
+  a.download = "enquiries.csv";
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -208,7 +209,7 @@ export default function EnquiriesPage() {
     try {
       const rows = tools.filtered; // exactly what the table shows: search, filters and sort
       if (kind === "pdf") {
-        await apiDownloadPost("/enquiries/export-pdf/", { ids: rows.map((r) => r.id) }, "Enquiries.pdf");
+        await apiDownloadPost("/enquiries/export-pdf/", { ids: rows.map((r) => r.id) }, "enquiries.pdf");
       } else {
         downloadCsv(rows);
       }
@@ -229,20 +230,16 @@ export default function EnquiriesPage() {
       <div className={styles.toolbar}>
         <h1>Enquiries</h1>
         <div className={styles.actions}>
-          <button
-            className={styles.btn}
-            onClick={() => handleExport("csv")}
-            disabled={Boolean(exporting) || tools.filtered.length === 0}
-          >
-            {exporting === "csv" ? "Exporting..." : viewChanged ? `Export CSV (${tools.filtered.length})` : "Export CSV"}
-          </button>
-          <button
-            className={styles.btn}
-            onClick={() => handleExport("pdf")}
-            disabled={Boolean(exporting) || tools.filtered.length === 0}
-          >
-            {exporting === "pdf" ? "Exporting..." : viewChanged ? `Export PDF (${tools.filtered.length})` : "Export PDF"}
-          </button>
+          <ExportMenu
+            onPick={handleExport}
+            busy={exporting}
+            disabled={tools.filtered.length === 0}
+            note={
+              viewChanged
+                ? `Only the ${tools.filtered.length} enquir${tools.filtered.length === 1 ? "y" : "ies"} shown below (your current search, filter and sort order) will be exported, not all ${items.length}.`
+                : ""
+            }
+          />
           <button
             className={`${styles.btn} ${styles.btnPrimary}`}
             onClick={showForm ? closeForm : openCreate}
@@ -251,13 +248,6 @@ export default function EnquiriesPage() {
           </button>
         </div>
       </div>
-
-      {viewChanged && items.length > 0 && (
-        <p className={styles.notice} role="status">
-          Export CSV and Export PDF will include only the {tools.filtered.length} enquir{tools.filtered.length === 1 ? "y" : "ies"} shown
-          below (your current search, filter and sort order), not all {items.length}.
-        </p>
-      )}
 
       {error && (
         <p className={`${styles.notice} ${styles.noticeError}`} role="alert" ref={errorRef} style={{ scrollMarginTop: 90 }}>
@@ -336,7 +326,7 @@ export default function EnquiriesPage() {
         </form>
       )}
 
-      {!loading && items.length > 0 && <ListTools tools={tools} placeholder="Search name, email, or phone " />}
+      {!loading && items.length > 0 && <ListTools tools={tools} placeholder="Search name, email or phone" />}
 
       {loading ? (
         <p className={styles.empty}>Loading...</p>
