@@ -1,0 +1,121 @@
+.uploading {
+  position: relative;
+  width: 45%;
+  margin: 14px auto;
+  clear: both;
+  border-radius: 10px;
+  overflow: hidden;
+  animation: fadeIn 0.2s ease;
+}
+
+.uploading img {
+  display: block;
+  width: 100%;
+  opacity: 0.45;
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.uploading span {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 99px;
+  background: rgba(17, 24, 39, 0.8);
+  color: #fff;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.dropLine {
+  position: fixed;
+  z-index: 10000;
+  height: 4px;
+  border-radius: 4px;
+  background: #0b3d91;
+  box-shadow: 0 0 0 4px rgba(11, 61, 145, 0.18);
+  pointer-events: none;
+  transition: top 0.12s ease, left 0.12s ease, width 0.12s ease;
+}
+
+.dropLine::after {
+  content: attr(data-label);
+  position: absolute;
+  left: 50%;
+  bottom: 9px;
+  transform: translateX(-50%);
+  padding: 2px 9px;
+  border-radius: 6px;
+  background: #0b3d91;
+  color: #fff;
+  font: 600 11px/1.6 system-ui, sans-serif;
+  white-space: nowrap;
+}
+
+.slash {
+  position: fixed;
+  z-index: 10000;
+  width: 220px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 14px 34px rgba(17, 24, 39, 0.16);
+  animation: fadeIn 0.14s ease;
+}
+
+.slash button {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #1f2430;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.slash button.slashOn {
+  background: #e8eefb;
+  color: #0b3d91;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+}
+
+@keyframes pulse {
+  50% { opacity: 0.7; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .uploading, .uploading img, .slash { animation: none; }
+  .dropLine { transition: none; }
+}
+
+.ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10001;
+  width: 160px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #111827;
+  color: #fff;
+  font-size: 13px;
+  text-align: center;
+  box-shadow: 0 16px 36px rgba(17, 24, 39, 0.3);
+  opacity: 0.92;
+  pointer-events: none;
+}
+
+.ghost img {
+  display: block;
+  width: 100%;
+}

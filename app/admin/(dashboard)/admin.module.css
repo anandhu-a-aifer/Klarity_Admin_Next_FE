@@ -481,21 +481,25 @@
   overflow-wrap: anywhere;
 }
 
+
 .sidebarLogout {
-  width: 100%;
-  padding: 9px 12px;
-  border: 1px solid currentColor;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
+  background: hsl(233, 12%, 86%);
+  border: 1px solid #000000;
+  color: #ff0000;
   cursor: pointer;
+  transition: background-color .2s ease, color .2s ease,
+    border-color .2s ease, transform .2s ease, box-shadow .2s ease;
 }
 
-.sidebarLogout:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+.sidebarLogout:hover:not(:disabled) {
+  background: #dc2626;
+  border-color: #1808c8;
+  color: #fff;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(220, 38, 38, .3);
 }
+
+
 
 /* On small screens, the sidebar stacks above the page.
    This also assumes .body is a flex or grid container. */
@@ -512,3 +516,4 @@
     height: auto;
   }
 }
+

@@ -43,6 +43,11 @@ import {
 } from "lucide-react";
 import { uploadInlineImage, uploadInlineAudio } from "../../../../lib/contentApi";
 import styles from "./blog-editor.module.css";
+import { UploadGuide, insertImages } from "./imageUpload";
+import SlashMenu from "./SlashMenu";
+import { startMove } from "./mediaDrag";
+import { TextBeside } from "./textBeside";
+import { Columns, Column, findColumns, textBothSides, setMiddle, singleColumn } from "./columns";
 
 const cx = (...a) => a.filter(Boolean).join(" ");
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
@@ -208,7 +213,7 @@ function handleDirs(kind, align) {
 }
 
 function measure(box) {
-  const pm = box.closest(".ProseMirror");
+  const pm = box.closest("[data-column]") || box.closest(".ProseMirror");
   const cs = getComputedStyle(pm);
   const inner = pm.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   const r = box.getBoundingClientRect();
@@ -230,7 +235,7 @@ function trackPointer(startEvent, onMove, onEnd) {
   window.addEventListener("pointercancel", up);
 }
 
-function MediaView({ kind, node, updateAttributes, selected }) {
+function MediaView({ kind, node, updateAttributes, selected, editor, getPos }) {
   const attrs = node.attrs;
   const align = attrs.align || "center";
   const wKey = kind === "image" ? "width" : "boxWidth";
@@ -260,6 +265,7 @@ function MediaView({ kind, node, updateAttributes, selected }) {
     const wasDraggable = box.draggable;
     box.draggable = false; // stop the browser from starting a drag while resizing
     document.body.style.userSelect = "none";
+    document.body.dataset.mediaBusy = "1";
 
     trackPointer(
       e,
@@ -282,6 +288,7 @@ function MediaView({ kind, node, updateAttributes, selected }) {
       () => {
         box.draggable = wasDraggable;
         document.body.style.userSelect = "";
+        delete document.body.dataset.mediaBusy;
         if (kind === "image") updateAttributes({ width: `${last.pct}%`, aspect: last.aspect });
         else updateAttributes({ boxWidth: `${last.pct}%` });
         setLive(null);
@@ -312,14 +319,22 @@ function MediaView({ kind, node, updateAttributes, selected }) {
   }
 
   const isAudio = kind === "audio";
-  const dragProps = isAudio ? {} : { draggable: true, "data-drag-handle": "" };
+  const dragProps = {
+    onPointerDown: (e) => {
+      // audio moves by its grip only, so its play controls keep working
+      if (isAudio && !e.target.closest(`.${styles.grip}`)) return;
+      startMove(e, editor, getPos);
+    },
+    onDragStart: (e) => e.preventDefault(),
+    style: { touchAction: "none", cursor: isAudio ? undefined : "grab" },
+  };
 
   return (
     <NodeViewWrapper
       className={cx(styles.imgWrap, isAudio && styles.audioWrap, selected && styles.imgSelected)}
       data-align={align}
       data-kind={kind}
-      style={{ width: `${pct}%` }}
+      style={{ width: `${pct}%`, transition: live ? "none" : "width 0.18s ease" }}
     >
       <div
         className={cx(styles.imgBox, kind === "video" && styles.videoBox, isAudio && styles.audioBox)}
@@ -328,7 +343,7 @@ function MediaView({ kind, node, updateAttributes, selected }) {
         {...dragProps}
       >
         {isAudio ? (
-          <span className={cx(styles.grip, styles.gripInline)} draggable data-drag-handle="" title="Drag to move this audio">
+          <span className={cx(styles.grip, styles.gripInline)} title="Drag to move this audio">
             <Move size={14} />
           </span>
         ) : (
@@ -360,7 +375,7 @@ const VideoView = (props) => <MediaView kind="video" {...props} />;
 const AudioView = (props) => <MediaView kind="audio" {...props} />;
 
 const ResizableImage = Image.extend({
-  draggable: true,
+  draggable: false,
   addAttributes() {
     return {
       ...this.parent?.(),
@@ -392,7 +407,7 @@ const ResizableImage = Image.extend({
 });
 
 const ResizableYoutube = Youtube.extend({
-  draggable: true,
+  draggable: false,
   addAttributes() {
     return {
       ...this.parent?.(),
@@ -409,7 +424,7 @@ const AudioBlock = Node.create({
   name: "audio",
   group: "block",
   atom: true,
-  draggable: true,
+  draggable: false,
   selectable: true,
   addAttributes() {
     return {
@@ -1384,6 +1399,8 @@ function MediaBubble({ editor }) {
         name,
         pct: parseInt(a[widthKey(name)], 10) || 100,
         align: a.align || "center",
+        mid: findColumns(e.state)?.node.attrs.mid || "",
+        topLevel: e.state.selection.$from.depth === 0,
       };
     },
   });
@@ -1413,6 +1430,17 @@ function MediaBubble({ editor }) {
           </>
         )}
         <span className={styles.bubbleSep} />
+        {s.name === "image" && s.topLevel && (
+          <IB label="Text both sides" onClick={() => textBothSides(editor)} />
+        )}
+        {s.mid && (
+          <>
+            {["30", "40", "50"].map((m) => (
+              <IB key={m} label={`Middle ${m}%`} active={s.mid === m} onClick={() => setMiddle(editor, m)} />
+            ))}
+            <IB label="Single column" onClick={() => singleColumn(editor)} />
+          </>
+        )}
         <IB icon={ArrowUp} title="Move up" onClick={() => moveMedia(editor, -1)} />
         <IB icon={ArrowDown} title="Move down" onClick={() => moveMedia(editor, 1)} />
         <IB icon={Trash2} title="Delete" danger onClick={() => editor.chain().focus().deleteSelection().run()} />
@@ -1470,13 +1498,21 @@ export default function RichTextEditor({ value, onChange, onError }) {
     };
   }, [fullscreen]);
 
-  const insertImageFile = async (file, beside = false) => {
+  const addImages = (files, drop) =>
+    insertImages(editorRef.current, files, {
+      upload: uploadInlineImage,
+      onError,
+      onStatus: setStatus,
+      drop,
+    });
+
+  const insertImageBeside = async (file) => {
     setStatus("Uploading image…");
     try {
       const url = await uploadInlineImage(file);
       const ed = editorRef.current;
       const sel = ed?.state.selection;
-      if (beside && sel instanceof NodeSelection && MEDIA_NAMES.includes(sel.node.type.name)) {
+      if (sel instanceof NodeSelection && MEDIA_NAMES.includes(sel.node.type.name)) {
         // goes right after the picture it is meant to sit next to, on the opposite side
         const side = sel.node.attrs.align === "float-right" ? "float-left" : "float-right";
         const at = sel.to;
@@ -1488,13 +1524,8 @@ export default function RichTextEditor({ value, onChange, onError }) {
           .run();
         return;
       }
-      // 60% width by default so a new image is never huge
-      ed
-        ?.chain()
-        .focus()
-        .setImage({ src: url, alt: "", width: "60%", align: "center" })
-        .run();
-      if (editorRef.current) selectLastMedia(editorRef.current);
+      // the picture was deselected while uploading: add it normally
+      ed?.chain().focus().setImage({ src: url, alt: "", width: "60%", align: "center" }).run();
     } catch (err) {
       onError?.(err?.data?.detail || "Image upload failed.");
     } finally {
@@ -1519,18 +1550,12 @@ export default function RichTextEditor({ value, onChange, onError }) {
     }
   };
 
-  const handleFiles = (files) => {
-    let any = false;
-    for (const f of files) {
-      if (f.type.startsWith("image/")) {
-        insertImageFile(f);
-        any = true;
-      } else if (f.type.startsWith("audio/")) {
-        insertAudioFile(f);
-        any = true;
-      }
-    }
-    return any;
+  const handleFiles = (files, drop) => {
+    const images = files.filter((f) => f.type.startsWith("image/"));
+    const audio = files.filter((f) => f.type.startsWith("audio/"));
+    if (images.length) addImages(images, drop);
+    audio.forEach(insertAudioFile);
+    return images.length + audio.length > 0;
   };
 
   const editor = useEditor({
@@ -1539,7 +1564,7 @@ export default function RichTextEditor({ value, onChange, onError }) {
     extensions: [
       StarterKit.configure({
         heading: { levels: [1, 2, 3, 4] },
-        dropcursor: { color: "#0b3d91", width: 3 },
+        dropcursor: false, // UploadGuide draws the drop line
       }),
       Underline,
       Link.configure({ openOnClick: false, autolink: true }),
@@ -1563,7 +1588,11 @@ export default function RichTextEditor({ value, onChange, onError }) {
       AudioBlock,
       Typography,
       CharacterCount,
-      Placeholder.configure({ placeholder: "Start writing your post…" }),
+      UploadGuide,
+      TextBeside,
+      Columns,
+      Column,
+      Placeholder.configure({ placeholder: "Start writing, or type / for blocks…" }),
     ],
     content: initial.current.html,
     editorProps: {
@@ -1576,7 +1605,7 @@ export default function RichTextEditor({ value, onChange, onError }) {
         if (moved) return dropMedia(view, event, slice); // moving a block inside the text
         const files = [...(event.dataTransfer?.files || [])];
         if (!files.length) return false;
-        if (!handleFiles(files)) return false;
+        if (!handleFiles(files, { x: event.clientX, y: event.clientY })) return false;
         event.preventDefault();
         return true;
       },
@@ -1637,13 +1666,16 @@ export default function RichTextEditor({ value, onChange, onError }) {
       <input
         ref={imageFileRef}
         type="file"
+        multiple
         accept="image/png,image/jpeg,image/webp,image/gif"
         hidden
         onChange={(e) => {
           const f = e.target.files?.[0];
           const beside = besideRef.current;
           besideRef.current = false;
-          if (f) insertImageFile(f, beside);
+          const files = [...(e.target.files || [])];
+          if (f && beside) insertImageBeside(f);
+          else if (files.length) addImages(files);
           e.target.value = "";
         }}
       />
@@ -1661,6 +1693,14 @@ export default function RichTextEditor({ value, onChange, onError }) {
 
       <TextBubble editor={editor} ask={setDialog} />
       <MediaBubble editor={editor} />
+      <SlashMenu
+        editor={editor}
+        onPickImage={() => {
+          besideRef.current = false;
+          imageFileRef.current?.click();
+        }}
+        onPickAudio={() => audioFileRef.current?.click()}
+      />
 
       <EditorContent editor={editor} className={styles.editorArea} style={pageVars(pageBg)} />
       <Counter editor={editor} status={status} />
