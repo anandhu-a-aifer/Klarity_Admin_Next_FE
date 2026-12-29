@@ -2,10 +2,21 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { FileText } from "lucide-react";
 import { apiGet } from "../../../lib/api";
 import { listOf } from "../../../lib/helpers";
 import styles from "./admin.module.css";
 import overview from "./overview.module.css";
+
+// Keep in the same order as PLACEHOLDERS in ContentManager.js
+const PLACEHOLDERS = [
+  "linear-gradient(135deg, #0b3d91 0%, #3b82c4 100%)",
+  "linear-gradient(135deg, #6a1b9a 0%, #d81b60 100%)",
+  "linear-gradient(135deg, #00796b 0%, #4db6ac 100%)",
+  "linear-gradient(135deg, #e65100 0%, #ffb74d 100%)",
+  "linear-gradient(135deg, #283593 0%, #7986cb 100%)",
+  "linear-gradient(135deg, #1b5e20 0%, #81c784 100%)",
+];
 
 const cards = [
   { key: "users", label: "Users", href: "/admin/users" },
@@ -30,11 +41,30 @@ async function fetchRecent(flag) {
   return listOf(await apiGet(`/content/?is_blog=${flag}`)).slice(0, 3);
 }
 
-// Descriptions are HTML now; the dashboard needs a plain-text snippet.
-function plainText(html) {
-  if (typeof DOMParser === "undefined") return (html || "").replace(/<[^>]*>/g, " ");
-  const text = new DOMParser().parseFromString(html || "", "text/html").body.textContent;
-  return text.replace(/\s+/g, " ").trim();
+// First image of the post, or the same gradient the Blogs page shows
+function Thumb({ item }) {
+  const image = Array.isArray(item.image) ? item.image[0] : null;
+
+  if (image) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img className={overview.thumb} src={image} alt="" />;
+  }
+
+  return (
+    <span
+      className={overview.thumb}
+      style={{
+        display: "grid",
+        placeItems: "center",
+        color: "#fff",
+        background:
+          PLACEHOLDERS[Math.abs(Number(item.id) || 0) % PLACEHOLDERS.length],
+      }}
+      aria-hidden="true"
+    >
+      <FileText size={22} strokeWidth={1.5} />
+    </span>
+  );
 }
 
 function RecentList({ label, href, items, failed }) {
@@ -57,25 +87,16 @@ function RecentList({ label, href, items, failed }) {
         <p className={overview.state}>Nothing here yet.</p>
       ) : (
         <ul className={overview.list}>
-          {items.map((item) => {
-            const images = Array.isArray(item.image) ? item.image : [];
-            return (
-              <li key={item.id}>
-                <Link href={`${href}/${item.id}`} className={overview.item}>
-                  {images[0] ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img className={overview.thumb} src={images[0]} alt="" />
-                  ) : (
-                    <span className={overview.thumb} />
-                  )}
-                  <span className={overview.text}>
-                    <strong>{item.title}</strong>
-                    {/* <small>{plainText(item.description)}</small> */}
-                  </span>
-                </Link>
-              </li>
-            );
-          })}
+          {items.map((item) => (
+            <li key={item.id}>
+              <Link href={`${href}/${item.id}`} className={overview.item}>
+                <Thumb item={item} />
+                <span className={overview.text}>
+                  <strong>{item.title}</strong>
+                </span>
+              </Link>
+            </li>
+          ))}
         </ul>
       )}
     </section>
